@@ -250,6 +250,16 @@ public class Renderer implements GLSurfaceView.Renderer {
     private volatile float transitionProgress = 0.0f; // Progress of camera transition (0.0 to 1.0)
     private float motionBlurIntensity = 0.0f; // Motion blur strength during transitions
 
+    // Private instance variables - Full-frame blur post-process
+    private int blurProgram; // Shader program that blurs the rendered frame
+    private int blurPositionHandler; // Shader attribute location for the fullscreen quad
+    private int blurSceneHandler; // Shader uniform location for the scene texture
+    private int blurIntensityHandler; // Shader uniform location for the blur strength
+    private int blurFramebuffer; // Offscreen framebuffer the scene is rendered into during transitions
+    private int blurColorTexture; // Color attachment of the offscreen framebuffer
+    private int blurDepthBuffer; // Depth attachment of the offscreen framebuffer
+    private FloatBuffer blurQuadBuffer; // Fullscreen quad vertices
+
     // Private instance variables - Orbit rendering
     private int orbitProgram; // Shader program for drawing orbit paths
     private int orbitPositionHandler; // Shader attribute location for orbit vertex positions
@@ -308,14 +318,17 @@ public class Renderer implements GLSurfaceView.Renderer {
             lastFpsTime = currentTime;
         }
 
-        GLES32.glClear(GLES32.GL_COLOR_BUFFER_BIT | GLES32.GL_DEPTH_BUFFER_BIT);
-
         // Update all rotations and orbits
         updateAnimation(frames);
 
         if (isTransitioning) {
             updateTransition(frames);
         }
+
+        // During a transition, render the whole scene offscreen so the blur can be applied to the full frame
+        boolean applyBlur = isTransitioning && motionBlurIntensity > 0.01f && blurFramebuffer != 0;
+        GLES32.glBindFramebuffer(GLES32.GL_FRAMEBUFFER, applyBlur ? blurFramebuffer : 0);
+        GLES32.glClear(GLES32.GL_COLOR_BUFFER_BIT | GLES32.GL_DEPTH_BUFFER_BIT);
 
         // Calculate camera target based on current focus, interpolating during transitions
         float[] targetPos;
@@ -370,14 +383,7 @@ public class Renderer implements GLSurfaceView.Renderer {
         // Compute the projection and view transformation
         Matrix.multiplyMM(mvpMatrix, 0, earthProjectionMatrix, 0, earthViewMatrix, 0);
 
-        // Draw background space with motion blur during transition, otherwise draw normally
-        float currentBlurIntensity = motionBlurIntensity;
-        boolean currentlyTransitioning = isTransitioning;
-        if (currentlyTransitioning && currentBlurIntensity > 0.01f) {
-            drawBackgroundWithBlur();
-        } else {
-            drawBackground();
-        }
+        drawBackground();
 
         // Draw orbit paths for selected object
         drawOrbitPaths();
@@ -395,6 +401,10 @@ public class Renderer implements GLSurfaceView.Renderer {
         drawSaturn();
         drawUranus();
         drawNeptune();
+
+        if (applyBlur) {
+            drawBlurPass();
+        }
     }
 
     // Initialize OpenGL state and load textures when surface is created
@@ -426,6 +436,7 @@ public class Renderer implements GLSurfaceView.Renderer {
         saturnRingTexture = TextureHelper.loadTexture(context, R.drawable.tex_saturn_ring_alpha);
 
         initOrbitRendering();
+        initBlurPass();
 
         // Restart frame timing so the first frame after (re)creation does not see a huge time step
         lastFrameNanos = 0;
@@ -580,6 +591,7 @@ public class Renderer implements GLSurfaceView.Renderer {
     @Override
     public void onSurfaceChanged(GL10 gl, int width, int height) {
         GLES32.glViewport(0, 0, width, height);
+        createBlurFramebuffer(width, height);
         float ratio = (float) width / height;
         // Use perspective projection with 45 degree FOV to avoid fisheye distortion
         float fov = 45.0f; // Field of view in degrees
@@ -1043,13 +1055,119 @@ public class Renderer implements GLSurfaceView.Renderer {
         sphere.drawBackground(backgroundTexture, backgroundMatrix);
     }
 
-    // Draw the background space texture with motion blur effect during transitions
-    private void drawBackgroundWithBlur() {
-        Matrix.setIdentityM(backgroundMatrix, 0);
-        // Scale background to accommodate all planets (Neptune is at 359.45, so use 525 for safety margin)
-        Matrix.scaleM(backgroundMatrix, 0, 525.0f, 525.0f, 525.0f);
-        Matrix.multiplyMM(backgroundMatrix, 0, mvpMatrix, 0, backgroundMatrix, 0);
-        sphere.drawBackgroundWithBlur(backgroundTexture, backgroundMatrix, motionBlurIntensity);
+    // Create the shader program used to blur the full rendered frame
+    private void initBlurPass() {
+        // The old GL objects died with the previous context, so just forget their ids
+        blurFramebuffer = 0;
+        blurColorTexture = 0;
+        blurDepthBuffer = 0;
+
+        String vertexCode =
+                "attribute vec2 aPosition;" +
+                        "varying vec2 vTexCoord;" +
+                        "void main() {" +
+                        "  vTexCoord = aPosition * 0.5 + 0.5;" +
+                        "  gl_Position = vec4(aPosition, 0.0, 1.0);" +
+                        "}";
+        // Radial (zoom) blur towards the screen center, strongest at the edges
+        @SuppressWarnings("SpellCheckingInspection")
+        String fragmentCode =
+                "precision mediump float;" +
+                        "uniform sampler2D uScene;" +
+                        "uniform float uBlurIntensity;" +
+                        "varying vec2 vTexCoord;" +
+                        "void main() {" +
+                        "  vec2 dir = vec2(0.5) - vTexCoord;" +
+                        "  vec4 sum = vec4(0.0);" +
+                        "  for (int i = 0; i < 12; i++) {" +
+                        "    float t = float(i) / 12.0;" +
+                        "    sum += texture2D(uScene, vTexCoord + dir * t * uBlurIntensity * 0.12);" +
+                        "  }" +
+                        "  gl_FragColor = vec4((sum / 12.0).rgb, 1.0);" +
+                        "}";
+
+        int vs = loadShader(GLES32.GL_VERTEX_SHADER, vertexCode);
+        int fs = loadShader(GLES32.GL_FRAGMENT_SHADER, fragmentCode);
+        blurProgram = GLES32.glCreateProgram();
+        GLES32.glAttachShader(blurProgram, vs);
+        GLES32.glAttachShader(blurProgram, fs);
+        GLES32.glLinkProgram(blurProgram);
+        int[] linkStatus = new int[1];
+        GLES32.glGetProgramiv(blurProgram, GLES32.GL_LINK_STATUS, linkStatus, 0);
+        if (linkStatus[0] == 0) {
+            android.util.Log.e("Globe3D.Renderer", "Blur program failed to link: " + GLES32.glGetProgramInfoLog(blurProgram));
+        }
+        blurPositionHandler = GLES32.glGetAttribLocation(blurProgram, "aPosition");
+        blurSceneHandler = GLES32.glGetUniformLocation(blurProgram, "uScene");
+        blurIntensityHandler = GLES32.glGetUniformLocation(blurProgram, "uBlurIntensity");
+
+        float[] quad = {-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f};
+        ByteBuffer bb = ByteBuffer.allocateDirect(quad.length * 4);
+        bb.order(ByteOrder.nativeOrder());
+        blurQuadBuffer = bb.asFloatBuffer();
+        blurQuadBuffer.put(quad);
+        blurQuadBuffer.position(0);
+    }
+
+    // (Re)create the offscreen framebuffer the scene is rendered into while blurring
+    private void createBlurFramebuffer(int width, int height) {
+        int[] ids = new int[1];
+        if (blurFramebuffer != 0) {
+            ids[0] = blurFramebuffer;
+            GLES32.glDeleteFramebuffers(1, ids, 0);
+            ids[0] = blurColorTexture;
+            GLES32.glDeleteTextures(1, ids, 0);
+            ids[0] = blurDepthBuffer;
+            GLES32.glDeleteRenderbuffers(1, ids, 0);
+            blurFramebuffer = 0;
+        }
+
+        GLES32.glGenTextures(1, ids, 0);
+        blurColorTexture = ids[0];
+        GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, blurColorTexture);
+        GLES32.glTexImage2D(GLES32.GL_TEXTURE_2D, 0, GLES32.GL_RGBA, width, height, 0, GLES32.GL_RGBA, GLES32.GL_UNSIGNED_BYTE, null);
+        GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_MIN_FILTER, GLES32.GL_LINEAR);
+        GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_MAG_FILTER, GLES32.GL_LINEAR);
+        GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_WRAP_S, GLES32.GL_CLAMP_TO_EDGE);
+        GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_WRAP_T, GLES32.GL_CLAMP_TO_EDGE);
+
+        GLES32.glGenRenderbuffers(1, ids, 0);
+        blurDepthBuffer = ids[0];
+        GLES32.glBindRenderbuffer(GLES32.GL_RENDERBUFFER, blurDepthBuffer);
+        GLES32.glRenderbufferStorage(GLES32.GL_RENDERBUFFER, GLES32.GL_DEPTH_COMPONENT24, width, height);
+
+        GLES32.glGenFramebuffers(1, ids, 0);
+        blurFramebuffer = ids[0];
+        GLES32.glBindFramebuffer(GLES32.GL_FRAMEBUFFER, blurFramebuffer);
+        GLES32.glFramebufferTexture2D(GLES32.GL_FRAMEBUFFER, GLES32.GL_COLOR_ATTACHMENT0, GLES32.GL_TEXTURE_2D, blurColorTexture, 0);
+        GLES32.glFramebufferRenderbuffer(GLES32.GL_FRAMEBUFFER, GLES32.GL_DEPTH_ATTACHMENT, GLES32.GL_RENDERBUFFER, blurDepthBuffer);
+        if (GLES32.glCheckFramebufferStatus(GLES32.GL_FRAMEBUFFER) != GLES32.GL_FRAMEBUFFER_COMPLETE) {
+            android.util.Log.e("Globe3D.Renderer", "Blur framebuffer incomplete; blur disabled");
+            blurFramebuffer = 0;
+        }
+        GLES32.glBindFramebuffer(GLES32.GL_FRAMEBUFFER, 0);
+    }
+
+    // Draw the offscreen scene to the screen with a radial motion blur applied to the whole frame
+    private void drawBlurPass() {
+        GLES32.glBindFramebuffer(GLES32.GL_FRAMEBUFFER, 0);
+        GLES32.glClear(GLES32.GL_COLOR_BUFFER_BIT | GLES32.GL_DEPTH_BUFFER_BIT);
+        GLES32.glDisable(GLES32.GL_DEPTH_TEST);
+        GLES32.glDisable(GLES32.GL_BLEND);
+
+        GLES32.glUseProgram(blurProgram);
+        GLES32.glActiveTexture(GLES32.GL_TEXTURE0);
+        GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, blurColorTexture);
+        GLES32.glUniform1i(blurSceneHandler, 0);
+        GLES32.glUniform1f(blurIntensityHandler, motionBlurIntensity);
+
+        GLES32.glEnableVertexAttribArray(blurPositionHandler);
+        GLES32.glVertexAttribPointer(blurPositionHandler, 2, GLES32.GL_FLOAT, false, 0, blurQuadBuffer);
+        GLES32.glDrawArrays(GLES32.GL_TRIANGLE_STRIP, 0, 4);
+        GLES32.glDisableVertexAttribArray(blurPositionHandler);
+
+        GLES32.glEnable(GLES32.GL_DEPTH_TEST);
+        GLES32.glEnable(GLES32.GL_BLEND);
     }
 
     // Clamp elevation angle to valid range to prevent camera from going too high or low
