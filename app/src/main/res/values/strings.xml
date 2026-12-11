@@ -3,6 +3,7 @@
 
     <!-- UI Strings -->
     <string name="planet_name_default">Earth</string>
+    <string name="loading_text">Loading...</string>
     <string name="planet_information">Planet Information</string>
     <string name="moon_information">Moon Information</string>
     <string name="performance_info">Performance Info</string>

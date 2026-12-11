@@ -5,111 +5,140 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.opengl.GLES32;
 import android.opengl.GLUtils;
+import android.util.Log;
 
 public class TextureHelper {
 
-    // Load a texture from a resource ID and return the OpenGL texture handle
-    public static int loadTexture(Context context, int resourceId) {
-        final int[] textureHandle = new int[1];
-        GLES32.glGenTextures(1, textureHandle, 0);
+    private static final String TAG = "Globe3D.Texture";
 
-        if (textureHandle[0] != 0) {
-            final BitmapFactory.Options options = new BitmapFactory.Options();
-            options.inScaled = false;
+    private static final int GL_TEXTURE_MAX_ANISOTROPY = 0x84FE; // glTexParameter name
+    private static final int GL_MAX_TEXTURE_MAX_ANISOTROPY = 0x84FF; // glGet name for the device limit
 
-            final Bitmap bitmap = BitmapFactory.decodeResource(context.getResources(), resourceId, options);
+    // Cached device capabilities, queried once on the GL thread
+    private static int maxTextureSize = 0;
+    private static float maxAnisotropy = -1.0f;
 
-            GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, textureHandle[0]);
-
-            GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_WRAP_S, GLES32.GL_REPEAT);
-            GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_WRAP_T, GLES32.GL_REPEAT);
-            GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_MIN_FILTER, GLES32.GL_LINEAR_MIPMAP_LINEAR);
-            GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_MAG_FILTER, GLES32.GL_LINEAR);
-
-            GLUtils.texImage2D(GLES32.GL_TEXTURE_2D, 0, bitmap, 0);
-            GLES32.glGenerateMipmap(GLES32.GL_TEXTURE_2D);
-
-            bitmap.recycle();
+    // Get the largest texture dimension the GPU supports (source files are never modified)
+    private static int getMaxTextureSize() {
+        if (maxTextureSize <= 0) {
+            int[] value = new int[1];
+            GLES32.glGetIntegerv(GLES32.GL_MAX_TEXTURE_SIZE, value, 0);
+            maxTextureSize = value[0] > 0 ? value[0] : 2048; // Conservative fallback
+            Log.d(TAG, "GL_MAX_TEXTURE_SIZE = " + maxTextureSize);
         }
-
-        if (textureHandle[0] == 0) {
-            throw new RuntimeException("Error loading texture.");
-        }
-
-        return textureHandle[0];
+        return maxTextureSize;
     }
 
-    // Load a high-resolution texture with improved filtering for better quality
-    public static int loadHighQualityTexture(Context context, int resourceId) {
-        final int[] textureHandle = new int[1];
-        GLES32.glGenTextures(1, textureHandle, 0);
-
-        if (textureHandle[0] != 0) {
-            final BitmapFactory.Options options = new BitmapFactory.Options();
-            options.inScaled = false;
-            // Ensure we load at full resolution
-            options.inSampleSize = 1;
-            options.inPreferredConfig = Bitmap.Config.ARGB_8888;
-
-            final Bitmap bitmap = BitmapFactory.decodeResource(context.getResources(), resourceId, options);
-
-            GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, textureHandle[0]);
-
-            // Set texture parameters BEFORE uploading texture data to ensure they're applied correctly
-            GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_WRAP_S, GLES32.GL_REPEAT);
-            GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_WRAP_T, GLES32.GL_REPEAT);
-
-            // CRITICAL: Set base and max level to 0 FIRST to prevent any mipmap usage
-            GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_BASE_LEVEL, 0);
-            GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_MAX_LEVEL, 0);
-
-            // Use GL_LINEAR for both min and mag to always use the highest resolution (level 0 only)
-            // This prevents blockiness when zooming, as it always uses the full resolution texture
-            GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_MIN_FILTER, GLES32.GL_LINEAR);
-            GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_MAG_FILTER, GLES32.GL_LINEAR);
-
-            // Set texture LOD bias to 0 to force using the base mipmap level
-            try {
-                GLES32.glTexParameterf(GLES32.GL_TEXTURE_2D, 0x8501, 0.0f); // GL_TEXTURE_LOD_BIAS
-            } catch (Exception e) {
-                // LOD bias not available, continue without it
+    // Get the maximum anisotropy supported by the GPU (0 if unavailable)
+    private static float getMaxAnisotropy() {
+        if (maxAnisotropy < 0.0f) {
+            maxAnisotropy = 0.0f;
+            String extensions = GLES32.glGetString(GLES32.GL_EXTENSIONS);
+            if (extensions != null && extensions.contains("texture_filter_anisotropic")) {
+                float[] value = new float[1];
+                GLES32.glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, value, 0);
+                maxAnisotropy = Math.max(0.0f, value[0]);
             }
+        }
+        return maxAnisotropy;
+    }
 
-            // Enable anisotropic filtering for maximum quality at viewing angles
-            try {
-                String extensions = GLES32.glGetString(GLES32.GL_EXTENSIONS);
-                if (extensions != null) {
-                    boolean hasAnisotropic = extensions.contains("GL_EXT_texture_filter_anisotropic") ||
-                            extensions.contains("texture_filter_anisotropic") ||
-                            extensions.contains("GL_ARB_texture_filter_anisotropic");
+    // Decode a drawable at full resolution, downsampling in memory only if it exceeds the GPU limit
+    private static Bitmap decodeBitmap(Context context, int resourceId) {
+        final BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeResource(context.getResources(), resourceId, bounds);
 
-                    if (hasAnisotropic) {
-                        final float[] maxAnisotropy = new float[1];
-                        int maxAnisotropyEnum = 0x84FE; // GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT
-                        GLES32.glGetFloatv(maxAnisotropyEnum, maxAnisotropy, 0);
-
-                        if (maxAnisotropy[0] > 0) {
-                            int textureAnisotropyEnum = 0x84FF; // GL_TEXTURE_MAX_ANISOTROPY_EXT
-                            float anisotropyLevel = Math.min(16.0f, maxAnisotropy[0]);
-                            GLES32.glTexParameterf(GLES32.GL_TEXTURE_2D, textureAnisotropyEnum, anisotropyLevel);
-                        }
-                    }
-                }
-            } catch (Exception e) {
-                // Anisotropic filtering not available, continue without it
-            }
-
-            // Upload texture data - NO mipmap generation
-            GLUtils.texImage2D(GLES32.GL_TEXTURE_2D, 0, bitmap, 0);
-            // Explicitly do NOT call glGenerateMipmap - we want only the base level
-
-            bitmap.recycle();
+        int sampleSize = 1;
+        final int maxSize = getMaxTextureSize();
+        while (bounds.outWidth / sampleSize > maxSize || bounds.outHeight / sampleSize > maxSize) {
+            sampleSize *= 2;
         }
 
+        while (true) {
+            final BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inScaled = false;
+            options.inSampleSize = sampleSize;
+            options.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            try {
+                Bitmap bitmap = BitmapFactory.decodeResource(context.getResources(), resourceId, options);
+                if (bitmap == null) {
+                    throw new RuntimeException("Could not decode texture resource " + resourceId);
+                }
+                if (sampleSize > 1) {
+                    Log.w(TAG, "Resource " + resourceId + " (" + bounds.outWidth + "x" + bounds.outHeight
+                            + ") downsampled by " + sampleSize + " at runtime");
+                }
+                return bitmap;
+            } catch (OutOfMemoryError e) {
+                if (sampleSize >= 16) {
+                    throw e;
+                }
+                sampleSize *= 2;
+                Log.w(TAG, "Out of memory decoding resource " + resourceId + ", retrying with sample size " + sampleSize);
+            }
+        }
+    }
+
+    // Load a texture from a resource ID with mipmaps and return the OpenGL texture handle
+    public static int loadTexture(Context context, int resourceId) {
+        return upload(context, resourceId, true);
+    }
+
+    // Load a high-resolution texture without mipmaps (always sampled from the base level)
+    public static int loadHighQualityTexture(Context context, int resourceId) {
+        return upload(context, resourceId, false);
+    }
+
+    // Clear any pending GL errors
+    private static void drainGlErrors() {
+        int error;
+        do {
+            error = GLES32.glGetError();
+        } while (error != GLES32.GL_NO_ERROR);
+    }
+
+    private static int upload(Context context, int resourceId, boolean mipmaps) {
+        final int[] textureHandle = new int[1];
+        GLES32.glGenTextures(1, textureHandle, 0);
         if (textureHandle[0] == 0) {
             throw new RuntimeException("Error loading texture.");
         }
 
+        final Bitmap bitmap = decodeBitmap(context, resourceId);
+
+        // Discard errors left over from earlier GL calls so the check after the upload only reports this texture
+        drainGlErrors();
+
+        GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, textureHandle[0]);
+        GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_WRAP_S, GLES32.GL_REPEAT);
+        GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_WRAP_T, GLES32.GL_REPEAT);
+        GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_MAG_FILTER, GLES32.GL_LINEAR);
+
+        if (mipmaps) {
+            GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_MIN_FILTER, GLES32.GL_LINEAR_MIPMAP_LINEAR);
+        } else {
+            // Base level only, so zooming never falls back to a blurrier mip level
+            GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_BASE_LEVEL, 0);
+            GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_MAX_LEVEL, 0);
+            GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_MIN_FILTER, GLES32.GL_LINEAR);
+        }
+
+        final float anisotropy = getMaxAnisotropy();
+        if (anisotropy > 0.0f) {
+            GLES32.glTexParameterf(GLES32.GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, Math.min(16.0f, anisotropy));
+        }
+
+        GLUtils.texImage2D(GLES32.GL_TEXTURE_2D, 0, bitmap, 0);
+        if (mipmaps) {
+            GLES32.glGenerateMipmap(GLES32.GL_TEXTURE_2D);
+        }
+        bitmap.recycle();
+
+        final int error = GLES32.glGetError();
+        if (error != GLES32.GL_NO_ERROR) {
+            Log.e(TAG, "GL error 0x" + Integer.toHexString(error) + " uploading resource " + resourceId);
+        }
         return textureHandle[0];
     }
 }

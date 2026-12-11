@@ -10,6 +10,10 @@ import android.view.ScaleGestureDetector;
 
 import androidx.annotation.NonNull;
 
+import javax.microedition.khronos.egl.EGL10;
+import javax.microedition.khronos.egl.EGLConfig;
+import javax.microedition.khronos.egl.EGLDisplay;
+
 public class SurfaceView extends GLSurfaceView {
 
     // Static constants
@@ -35,6 +39,7 @@ public class SurfaceView extends GLSurfaceView {
     private float initialTouchX; // X coordinate of initial touch down for tap detection
     private float initialTouchY; // Y coordinate of initial touch down for tap detection
     private boolean isDragging = false; // Whether user is currently dragging to rotate camera
+    private boolean multiTouchInGesture = false; // Whether a second finger touched during the current gesture
 
     // Private instance variables - Camera
     private float orbitAzimuth = (float) Math.PI; // Current camera horizontal rotation angle
@@ -77,6 +82,10 @@ public class SurfaceView extends GLSurfaceView {
     private void init(Context context) {
         renderer = new com.app.nfusion.globe3d.Renderer(context);
         setEGLContextClientVersion(3);
+        // Prefer a 24-bit depth buffer (falls back to 16-bit) to avoid z-fighting over the 0.1..1000 depth range
+        setEGLConfigChooser(new DepthConfigChooser());
+        // Keep the GL context (and the large uploaded textures) alive across pause/resume
+        setPreserveEGLContextOnPause(true);
         setRenderer(renderer);
         setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
         scaleGestureDetector = new ScaleGestureDetector(context, new ScaleListener());
@@ -94,11 +103,13 @@ public class SurfaceView extends GLSurfaceView {
 
         if (pointerCount > 1 || scaleGestureDetector.isInProgress()) {
             isDragging = false;
+            multiTouchInGesture = true; // A pinch must never be treated as a tap when the last finger lifts
             return true;
         }
 
         switch (action) {
             case MotionEvent.ACTION_DOWN:
+                multiTouchInGesture = false;
                 initialTouchX = e.getX(0);
                 initialTouchY = e.getY(0);
                 lastTouchX = initialTouchX;
@@ -133,7 +144,7 @@ public class SurfaceView extends GLSurfaceView {
                 float totalMovement = (float) Math.sqrt(totalMovementX * totalMovementX + totalMovementY * totalMovementY);
 
                 // If movement is minimal and no swipe was detected, treat as a tap to toggle pause
-                if (totalMovement < TAP_THRESHOLD && !swipeHandled) {
+                if (totalMovement < TAP_THRESHOLD && !swipeHandled && !multiTouchInGesture) {
                     queueEvent(() -> renderer.togglePause());
                 }
                 performClick();
@@ -150,6 +161,67 @@ public class SurfaceView extends GLSurfaceView {
         }
 
         return scaleHandled || swipeHandled || isDragging;
+    }
+
+    // Choose an RGB888 config with a 24-bit depth buffer, falling back to 16-bit
+    private static class DepthConfigChooser implements GLSurfaceView.EGLConfigChooser {
+        private static final int EGL_RENDERABLE_TYPE = 0x3040;
+        private static final int EGL_OPENGL_ES3_BIT = 0x0040;
+
+        @Override
+        public EGLConfig chooseConfig(EGL10 egl, EGLDisplay display) {
+            final int[] depthSizes = {24, 16};
+            for (int depth : depthSizes) {
+                final int[] attributes = {
+                        EGL10.EGL_RED_SIZE, 8,
+                        EGL10.EGL_GREEN_SIZE, 8,
+                        EGL10.EGL_BLUE_SIZE, 8,
+                        EGL10.EGL_DEPTH_SIZE, depth,
+                        EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
+                        EGL10.EGL_NONE
+                };
+                final int[] count = new int[1];
+                if (!egl.eglChooseConfig(display, attributes, null, 0, count) || count[0] <= 0) {
+                    continue;
+                }
+                final EGLConfig[] configs = new EGLConfig[count[0]];
+                if (!egl.eglChooseConfig(display, attributes, configs, count[0], count)) {
+                    continue;
+                }
+                // The driver sorts wider color formats first, so pick an exact RGB888 config (no alpha preferred)
+                EGLConfig fallback = null;
+                for (EGLConfig config : configs) {
+                    if (config == null
+                            || getConfigValue(egl, display, config, EGL10.EGL_RED_SIZE) != 8
+                            || getConfigValue(egl, display, config, EGL10.EGL_GREEN_SIZE) != 8
+                            || getConfigValue(egl, display, config, EGL10.EGL_BLUE_SIZE) != 8) {
+                        continue;
+                    }
+                    if (getConfigValue(egl, display, config, EGL10.EGL_ALPHA_SIZE) == 0) {
+                        return config;
+                    }
+                    if (fallback == null) {
+                        fallback = config;
+                    }
+                }
+                if (fallback != null) {
+                    return fallback;
+                }
+            }
+            throw new IllegalArgumentException("No suitable EGL config found");
+        }
+
+        private static int getConfigValue(EGL10 egl, EGLDisplay display, EGLConfig config, int attribute) {
+            final int[] value = new int[1];
+            return egl.eglGetConfigAttrib(display, config, attribute, value) ? value[0] : 0;
+        }
+    }
+
+    // Reset frame timing on resume so the paused time is not simulated
+    @Override
+    public void onResume() {
+        super.onResume();
+        queueEvent(() -> renderer.resetFrameTiming());
     }
 
     // Perform click action for accessibility support
@@ -186,7 +258,7 @@ public class SurfaceView extends GLSurfaceView {
 
             // Check if touch started AND ended on empty space (not on any celestial body)
             // This ensures we only switch when swiping outside objects, not when panning on them
-            if (isTouchOnEmptySpace(e1.getX(), e1.getY()) || isTouchOnEmptySpace(e2.getX(), e2.getY())) {
+            if (isTouchOnBody(e1.getX(), e1.getY()) || isTouchOnBody(e2.getX(), e2.getY())) {
                 return false;
             }
 
@@ -212,8 +284,8 @@ public class SurfaceView extends GLSurfaceView {
         }
     }
 
-    // Check if touch event occurred on empty space (not on any celestial body)
-    private boolean isTouchOnEmptySpace(float touchX, float touchY) {
+    // Check if touch event occurred on a celestial body (not on empty space)
+    private boolean isTouchOnBody(float touchX, float touchY) {
         // Get screen center
         float centerX = getWidth() / 2.0f;
         float centerY = getHeight() / 2.0f;

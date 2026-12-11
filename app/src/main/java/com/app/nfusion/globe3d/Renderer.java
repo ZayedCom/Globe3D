@@ -22,6 +22,9 @@ public class Renderer implements GLSurfaceView.Renderer {
     private static final float minScale = 0.1f; // Minimum allowed zoom level
     private static final float maxScale = 5.0f; // Maximum allowed zoom level
 
+    // Static constants - Timing
+    private static final float MAX_FRAME_DELTA_SECONDS = 0.1f; // Largest time step simulated in a single frame
+
     // Static constants - Orbit radii
     private static final float mercuryOrbitRadius = 7.7f; // Distance from Sun to Mercury (safe distance from sun surface)
     private static final float venusOrbitRadius = 14.0f; // Distance from Sun to Venus
@@ -154,8 +157,17 @@ public class Renderer implements GLSurfaceView.Renderer {
     // Private instance variables - State
     private volatile boolean isPaused = false; // Whether all animations are paused
     private LoadingCallback loadingCallback; // Callback to notify when assets are loaded
+    private boolean assetsLoaded = false; // Whether all textures have been uploaded
+    private boolean loadingCallbackDelivered = false; // Whether the loading callback has already fired
+
+    // Final instance fields - Scratch arrays
+    private final float[] scratchMatrix = new float[16]; // Reusable matrix to avoid per-frame allocations
+    private final float[] ringViewProjMatrix = new float[16]; // Reusable view-projection matrix for Saturn's rings
+    private final float[] ringModelScratch = new float[16]; // Reusable model matrix for Saturn's rings
+    private final float[] transitionTargetPos = new float[3]; // Reusable interpolated camera target
 
     // Private instance variables - FPS tracking
+    private long lastFrameNanos = 0; // Timestamp of the previous frame (0 = no frame rendered yet)
     private int frameCount = 0; // Number of frames rendered since last FPS calculation
     private long lastFpsTime = System.currentTimeMillis(); // Time of last FPS calculation
     private float currentFps = 60.0f; // Current frames per second
@@ -166,26 +178,54 @@ public class Renderer implements GLSurfaceView.Renderer {
         void onAssetsLoaded();
     }
 
+    // Reset frame timing so the next frame does not simulate the time spent paused
+    public void resetFrameTiming() {
+        lastFrameNanos = 0;
+    }
+
     // Set loading callback
     public void setLoadingCallback(LoadingCallback callback) {
-        this.loadingCallback = callback;
+        synchronized (this) {
+            this.loadingCallback = callback;
+        }
+        // If the assets finished loading before the callback was registered, deliver it now
+        deliverLoadingCallback();
+    }
+
+    // Fire the loading callback exactly once, on the main thread, after assets are loaded
+    private void deliverLoadingCallback() {
+        LoadingCallback callback;
+        synchronized (this) {
+            if (!assetsLoaded || loadingCallbackDelivered || loadingCallback == null) {
+                return;
+            }
+            loadingCallbackDelivered = true;
+            callback = loadingCallback;
+        }
+        callback.onAssetsLoaded();
+    }
+
+    // Approximate triangle count drawn per frame: 10 bodies + the background sphere, plus Saturn's ring
+    public int getTriangleCount() {
+        return Sphere.TRIANGLES_PER_SPHERE * 11 + Sphere.RING_TRIANGLES;
     }
 
     // Get current camera target name
     public String getCameraTargetName() {
-        return switch (cameraTarget) {
-            case 0 -> "Sun";
-            case 1 -> "Mercury";
-            case 2 -> "Venus";
-            case 3 -> "Earth";
-            case 4 -> "Moon";
-            case 5 -> "Mars";
-            case 6 -> "Jupiter";
-            case 7 -> "Saturn";
-            case 8 -> "Uranus";
-            case 9 -> "Neptune";
-            default -> "Unknown";
+        int nameResource = switch (cameraTarget) {
+            case 0 -> R.string.sun_name;
+            case 1 -> R.string.mercury_name;
+            case 2 -> R.string.venus_name;
+            case 3 -> R.string.earth_name;
+            case 4 -> R.string.moon_name;
+            case 5 -> R.string.mars_name;
+            case 6 -> R.string.jupiter_name;
+            case 7 -> R.string.saturn_name;
+            case 8 -> R.string.uranus_name;
+            case 9 -> R.string.neptune_name;
+            default -> R.string.planet_name_default;
         };
+        return context.getString(nameResource);
     }
 
     public int getCameraTarget() {
@@ -215,6 +255,11 @@ public class Renderer implements GLSurfaceView.Renderer {
     private int orbitPositionHandler; // Shader attribute location for orbit vertex positions
     private int orbitMatrixHandler; // Shader uniform location for orbit transformation matrix
     private FloatBuffer orbitBuffer; // Buffer containing orbit path vertex data
+    private final float[] orbitScaleMatrix = new float[16]; // Reusable scale matrix for orbit circles
+    private final float[] orbitModelMatrix = new float[16]; // Reusable translation matrix for the Moon's orbit
+    private final float[] orbitCombinedMatrix = new float[16]; // Reusable model matrix for the Moon's orbit
+    private final float[] orbitViewProj = new float[16]; // Reusable view-projection matrix for orbits
+    private final float[] orbitFinalMatrix = new float[16]; // Reusable final orbit MVP matrix
 
     // Initialize the renderer with context and set up identity matrices
     public Renderer(Context context) {
@@ -246,6 +291,14 @@ public class Renderer implements GLSurfaceView.Renderer {
     // Render a single frame: update rotations, handle transitions, and draw all objects
     @Override
     public void onDrawFrame(GL10 gl) {
+        // Measure the real time since the previous frame so animation speed does not depend on the frame rate
+        long nowNanos = System.nanoTime();
+        float deltaSeconds = lastFrameNanos == 0 ? (1.0f / 60.0f) : (nowNanos - lastFrameNanos) / 1_000_000_000.0f;
+        lastFrameNanos = nowNanos;
+        // Clamp so a stall (app resume, GC pause) never makes the planets jump
+        deltaSeconds = Math.clamp(deltaSeconds, 0.0f, MAX_FRAME_DELTA_SECONDS);
+        float frames = deltaSeconds * 60.0f; // Elapsed time in "60 fps frames"
+
         // Track FPS
         frameCount++;
         long currentTime = System.currentTimeMillis();
@@ -257,32 +310,11 @@ public class Renderer implements GLSurfaceView.Renderer {
 
         GLES32.glClear(GLES32.GL_COLOR_BUFFER_BIT | GLES32.GL_DEPTH_BUFFER_BIT);
 
-        // Update all rotations
-        updateSunRotation();
-        updateMercuryRotation();
-        updateVenusRotation();
-        updateEarthRotation();
-        updateMarsRotation();
-        updateJupiterRotation();
-        updateSaturnRotation();
-        updateUranusRotation();
-        updateNeptuneRotation();
-        updateMoonRotation();
-        updateCloudRotation();
-
-        // Update all orbits
-        updateMercuryOrbit();
-        updateVenusOrbit();
-        updateEarthOrbit();
-        updateMarsOrbit();
-        updateJupiterOrbit();
-        updateSaturnOrbit();
-        updateUranusOrbit();
-        updateNeptuneOrbit();
-        updateMoonOrbit();
+        // Update all rotations and orbits
+        updateAnimation(frames);
 
         if (isTransitioning) {
-            updateTransition();
+            updateTransition(frames);
         }
 
         // Calculate camera target based on current focus, interpolating during transitions
@@ -294,11 +326,10 @@ public class Renderer implements GLSurfaceView.Renderer {
             float t = transitionProgress;
             // Use smooth easing function (ease-in-out)
             float easedT = t * t * (3.0f - 2.0f * t);
-            targetPos = new float[]{
-                    startPos[0] + (endPos[0] - startPos[0]) * easedT,
-                    startPos[1] + (endPos[1] - startPos[1]) * easedT,
-                    startPos[2] + (endPos[2] - startPos[2]) * easedT
-            };
+            targetPos = transitionTargetPos;
+            targetPos[0] = startPos[0] + (endPos[0] - startPos[0]) * easedT;
+            targetPos[1] = startPos[1] + (endPos[1] - startPos[1]) * easedT;
+            targetPos[2] = startPos[2] + (endPos[2] - startPos[2]) * easedT;
         } else {
             targetPos = getCameraTargetPosition();
         }
@@ -396,16 +427,14 @@ public class Renderer implements GLSurfaceView.Renderer {
 
         initOrbitRendering();
 
-        // Notify that all assets are loaded
-        if (loadingCallback != null) {
-            // Post to main thread to ensure UI updates happen on the correct thread
-            android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
-            handler.post(() -> {
-                if (loadingCallback != null) {
-                    loadingCallback.onAssetsLoaded();
-                }
-            });
+        // Restart frame timing so the first frame after (re)creation does not see a huge time step
+        lastFrameNanos = 0;
+
+        // Notify that all assets are loaded (delivered once, on the main thread)
+        synchronized (this) {
+            assetsLoaded = true;
         }
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(this::deliverLoadingCallback);
     }
 
     // Initialize orbit path rendering
@@ -433,6 +462,11 @@ public class Renderer implements GLSurfaceView.Renderer {
         GLES32.glAttachShader(orbitProgram, orbitVertexShader);
         GLES32.glAttachShader(orbitProgram, orbitFragmentShader);
         GLES32.glLinkProgram(orbitProgram);
+        int[] linkStatus = new int[1];
+        GLES32.glGetProgramiv(orbitProgram, GLES32.GL_LINK_STATUS, linkStatus, 0);
+        if (linkStatus[0] == 0) {
+            android.util.Log.e("Globe3D.Renderer", "Orbit program failed to link: " + GLES32.glGetProgramInfoLog(orbitProgram));
+        }
 
         orbitPositionHandler = GLES32.glGetAttribLocation(orbitProgram, "aPosition");
         orbitMatrixHandler = GLES32.glGetUniformLocation(orbitProgram, "uMVPMatrix");
@@ -446,6 +480,11 @@ public class Renderer implements GLSurfaceView.Renderer {
         int shader = GLES32.glCreateShader(type);
         GLES32.glShaderSource(shader, shaderCode);
         GLES32.glCompileShader(shader);
+        int[] compileStatus = new int[1];
+        GLES32.glGetShaderiv(shader, GLES32.GL_COMPILE_STATUS, compileStatus, 0);
+        if (compileStatus[0] == 0) {
+            android.util.Log.e("Globe3D.Renderer", "Shader compile failed: " + GLES32.glGetShaderInfoLog(shader));
+        }
         return shader;
     }
 
@@ -474,15 +513,12 @@ public class Renderer implements GLSurfaceView.Renderer {
     // Draw an orbit circle at the specified radius
     private void drawOrbitCircle(float radius) {
         // Scale the unit circle to the desired radius
-        float[] scaleMatrix = new float[16];
-        Matrix.setIdentityM(scaleMatrix, 0);
-        Matrix.scaleM(scaleMatrix, 0, radius, 1.0f, radius);
+        Matrix.setIdentityM(orbitScaleMatrix, 0);
+        Matrix.scaleM(orbitScaleMatrix, 0, radius, 1.0f, radius);
 
-        float[] orbitMatrix = new float[16];
-        Matrix.multiplyMM(orbitMatrix, 0, earthProjectionMatrix, 0, earthViewMatrix, 0);
-        float[] tempMatrix = new float[16];
-        Matrix.multiplyMM(tempMatrix, 0, orbitMatrix, 0, scaleMatrix, 0);
-        GLES32.glUniformMatrix4fv(orbitMatrixHandler, 1, false, tempMatrix, 0);
+        Matrix.multiplyMM(orbitViewProj, 0, earthProjectionMatrix, 0, earthViewMatrix, 0);
+        Matrix.multiplyMM(orbitFinalMatrix, 0, orbitViewProj, 0, orbitScaleMatrix, 0);
+        GLES32.glUniformMatrix4fv(orbitMatrixHandler, 1, false, orbitFinalMatrix, 0);
         GLES32.glDrawArrays(GLES32.GL_LINE_LOOP, 0, 180);
     }
 
@@ -515,31 +551,23 @@ public class Renderer implements GLSurfaceView.Renderer {
             float[] earthPos = getEarthPosition();
 
             // Create transformation: translate to Earth's position, then scale to Moon's orbit radius
-            float[] moonOrbitModelMatrix = new float[16];
-            Matrix.setIdentityM(moonOrbitModelMatrix, 0);
-            Matrix.translateM(moonOrbitModelMatrix, 0, earthPos[0], earthPos[1], earthPos[2]);
+            Matrix.setIdentityM(orbitModelMatrix, 0);
+            Matrix.translateM(orbitModelMatrix, 0, earthPos[0], earthPos[1], earthPos[2]);
 
             // Scale the orbit circle to Moon's orbit radius
-            float[] scaleMatrix = new float[16];
-            Matrix.setIdentityM(scaleMatrix, 0);
-            Matrix.scaleM(scaleMatrix, 0, moonOffset, 1.0f, moonOffset);
+            Matrix.setIdentityM(orbitScaleMatrix, 0);
+            Matrix.scaleM(orbitScaleMatrix, 0, moonOffset, 1.0f, moonOffset);
 
             // Combine: scale first, then translate
-            float[] combinedMatrix = new float[16];
-            Matrix.multiplyMM(combinedMatrix, 0, moonOrbitModelMatrix, 0, scaleMatrix, 0);
+            Matrix.multiplyMM(orbitCombinedMatrix, 0, orbitModelMatrix, 0, orbitScaleMatrix, 0);
 
             // Apply view and projection
-            float[] orbitMatrix = new float[16];
-            Matrix.multiplyMM(orbitMatrix, 0, earthProjectionMatrix, 0, earthViewMatrix, 0);
-            float[] finalMatrix = new float[16];
-            Matrix.multiplyMM(finalMatrix, 0, orbitMatrix, 0, combinedMatrix, 0);
+            Matrix.multiplyMM(orbitViewProj, 0, earthProjectionMatrix, 0, earthViewMatrix, 0);
+            Matrix.multiplyMM(orbitFinalMatrix, 0, orbitViewProj, 0, orbitCombinedMatrix, 0);
 
-            GLES32.glUniformMatrix4fv(orbitMatrixHandler, 1, false, finalMatrix, 0);
+            GLES32.glUniformMatrix4fv(orbitMatrixHandler, 1, false, orbitFinalMatrix, 0);
             GLES32.glDrawArrays(GLES32.GL_LINE_LOOP, 0, 180);
         } else if (cameraTarget >= 1 && cameraTarget <= 9 && cameraTarget != 4) { // Planets (excluding Moon) - show their orbit around Sun
-            float[] orbitMatrix = new float[16];
-            Matrix.multiplyMM(orbitMatrix, 0, earthProjectionMatrix, 0, earthViewMatrix, 0);
-            GLES32.glUniformMatrix4fv(orbitMatrixHandler, 1, false, orbitMatrix, 0);
             // Draw orbit circle at appropriate radius
             drawOrbitCircle(getOrbitRadiusForTarget(cameraTarget));
         }
@@ -564,116 +592,43 @@ public class Renderer implements GLSurfaceView.Renderer {
         isPaused = !isPaused;
     }
 
-    // Update rotation angles for all celestial bodies
-    private void updateSunRotation() {
+    // Advance all rotations and orbits, scaled by the elapsed time in 60 fps frames (frame rate independent)
+    private void updateAnimation(float frames) {
         if (isPaused) return;
-        sunAngle += sunRotationSpeed;
+
+        sunAngle = wrapDegrees(sunAngle + sunRotationSpeed * frames);
+        mercuryAngle = wrapDegrees(mercuryAngle + mercuryRotationSpeed * frames);
+        venusAngle = wrapDegrees(venusAngle - venusRotationSpeed * frames); // Retrograde rotation
+        earthAngle = wrapDegrees(earthAngle + earthRotationSpeed * frames);
+        marsAngle = wrapDegrees(marsAngle + marsRotationSpeed * frames);
+        jupiterAngle = wrapDegrees(jupiterAngle + jupiterRotationSpeed * frames);
+        saturnAngle = wrapDegrees(saturnAngle + saturnRotationSpeed * frames);
+        uranusAngle = wrapDegrees(uranusAngle + uranusRotationSpeed * frames);
+        neptuneAngle = wrapDegrees(neptuneAngle + neptuneRotationSpeed * frames);
+        moonAngle = wrapDegrees(moonAngle + moonRotationSpeed * frames);
+        cloudAngle = wrapDegrees(cloudAngle + cloudRotationSpeed * frames); // Clouds move faster than the surface (wind)
+
+        mercuryOrbitAngle = advanceOrbit(mercuryOrbitAngle, mercuryOrbitSpeed * frames);
+        venusOrbitAngle = advanceOrbit(venusOrbitAngle, venusOrbitSpeed * frames);
+        earthOrbitAngle = advanceOrbit(earthOrbitAngle, earthOrbitSpeed * frames);
+        marsOrbitAngle = advanceOrbit(marsOrbitAngle, marsOrbitSpeed * frames);
+        jupiterOrbitAngle = advanceOrbit(jupiterOrbitAngle, jupiterOrbitSpeed * frames);
+        saturnOrbitAngle = advanceOrbit(saturnOrbitAngle, saturnOrbitSpeed * frames);
+        uranusOrbitAngle = advanceOrbit(uranusOrbitAngle, uranusOrbitSpeed * frames);
+        neptuneOrbitAngle = advanceOrbit(neptuneOrbitAngle, neptuneOrbitSpeed * frames);
+        moonOrbitAngle = advanceOrbit(moonOrbitAngle, moonOrbitSpeed * frames);
     }
 
-    private void updateMercuryRotation() {
-        if (isPaused) return;
-        mercuryAngle += mercuryRotationSpeed;
+    // Keep spin angles (degrees) bounded so float precision never degrades over long sessions
+    private static float wrapDegrees(float degrees) {
+        return degrees % 360.0f;
     }
 
-    private void updateVenusRotation() {
-        if (isPaused) return;
-        venusAngle -= venusRotationSpeed; // Retrograde rotation
-    }
-
-    private void updateEarthRotation() {
-        if (isPaused) return;
-        earthAngle += earthRotationSpeed;
-    }
-
-    private void updateMarsRotation() {
-        if (isPaused) return;
-        marsAngle += marsRotationSpeed;
-    }
-
-    private void updateJupiterRotation() {
-        if (isPaused) return;
-        jupiterAngle += jupiterRotationSpeed;
-    }
-
-    private void updateSaturnRotation() {
-        if (isPaused) return;
-        saturnAngle += saturnRotationSpeed;
-    }
-
-    private void updateUranusRotation() {
-        if (isPaused) return;
-        uranusAngle += uranusRotationSpeed;
-    }
-
-    private void updateNeptuneRotation() {
-        if (isPaused) return;
-        neptuneAngle += neptuneRotationSpeed;
-    }
-
-    private void updateMoonRotation() {
-        if (isPaused) return;
-        moonAngle += moonRotationSpeed;
-    }
-
-    // Update cloud rotation angle for realistic cloud movement (faster than Earth due to wind)
-    private void updateCloudRotation() {
-        if (isPaused) return;
-        cloudAngle += cloudRotationSpeed;
-    }
-
-    // Update orbit angles for all planets
-    private void updateMercuryOrbit() {
-        if (isPaused) return;
-        mercuryOrbitAngle += mercuryOrbitSpeed;
-        if (mercuryOrbitAngle > fullTurn) mercuryOrbitAngle -= fullTurn;
-    }
-
-    private void updateVenusOrbit() {
-        if (isPaused) return;
-        venusOrbitAngle += venusOrbitSpeed;
-        if (venusOrbitAngle > fullTurn) venusOrbitAngle -= fullTurn;
-    }
-
-    private void updateEarthOrbit() {
-        if (isPaused) return;
-        earthOrbitAngle += earthOrbitSpeed;
-        if (earthOrbitAngle > fullTurn) earthOrbitAngle -= fullTurn;
-    }
-
-    private void updateMarsOrbit() {
-        if (isPaused) return;
-        marsOrbitAngle += marsOrbitSpeed;
-        if (marsOrbitAngle > fullTurn) marsOrbitAngle -= fullTurn;
-    }
-
-    private void updateJupiterOrbit() {
-        if (isPaused) return;
-        jupiterOrbitAngle += jupiterOrbitSpeed;
-        if (jupiterOrbitAngle > fullTurn) jupiterOrbitAngle -= fullTurn;
-    }
-
-    private void updateSaturnOrbit() {
-        if (isPaused) return;
-        saturnOrbitAngle += saturnOrbitSpeed;
-        if (saturnOrbitAngle > fullTurn) saturnOrbitAngle -= fullTurn;
-    }
-
-    private void updateUranusOrbit() {
-        if (isPaused) return;
-        uranusOrbitAngle += uranusOrbitSpeed;
-        if (uranusOrbitAngle > fullTurn) uranusOrbitAngle -= fullTurn;
-    }
-
-    private void updateNeptuneOrbit() {
-        if (isPaused) return;
-        neptuneOrbitAngle += neptuneOrbitSpeed;
-        if (neptuneOrbitAngle > fullTurn) neptuneOrbitAngle -= fullTurn;
-    }
-
-    private void updateMoonOrbit() {
-        if (isPaused) return;
-        moonOrbitAngle += moonOrbitSpeed;
-        if (moonOrbitAngle > fullTurn) moonOrbitAngle -= fullTurn;
+    // Advance an orbit angle (radians) and wrap it to a full turn
+    private static float advanceOrbit(float angle, float delta) {
+        angle += delta;
+        if (angle > fullTurn) angle -= fullTurn;
+        return angle;
     }
 
     // Get positions for all planets in world space
@@ -822,7 +777,7 @@ public class Renderer implements GLSurfaceView.Renderer {
         Matrix.scaleM(sunModelMatrix, 0, sunScaleFactor, sunScaleFactor, sunScaleFactor);
         Matrix.multiplyMM(mvpMatrix, 0, earthProjectionMatrix, 0, earthViewMatrix, 0);
 
-        float[] tempMatrix = new float[16];
+        float[] tempMatrix = scratchMatrix;
 
         Matrix.multiplyMM(tempMatrix, 0, sunModelMatrix, 0, sunRotationMatrix, 0);
         Matrix.multiplyMM(mvpMatrix, 0, mvpMatrix, 0, tempMatrix, 0);
@@ -850,7 +805,7 @@ public class Renderer implements GLSurfaceView.Renderer {
 
         // Compute MVP matrix
         Matrix.multiplyMM(mvpMatrix, 0, earthProjectionMatrix, 0, earthViewMatrix, 0);
-        float[] tempMatrix = new float[16];
+        float[] tempMatrix = scratchMatrix;
         Matrix.multiplyMM(tempMatrix, 0, earthModelMatrix, 0, earthRotationMatrix, 0);
         Matrix.multiplyMM(mvpMatrix, 0, mvpMatrix, 0, tempMatrix, 0);
 
@@ -875,7 +830,7 @@ public class Renderer implements GLSurfaceView.Renderer {
         Matrix.scaleM(moonModelMatrix, 0, moonScaleFactor, moonScaleFactor, moonScaleFactor);
 
         Matrix.multiplyMM(mvpMatrix, 0, earthProjectionMatrix, 0, earthViewMatrix, 0);
-        float[] tempMatrix = new float[16];
+        float[] tempMatrix = scratchMatrix;
         Matrix.multiplyMM(tempMatrix, 0, moonModelMatrix, 0, moonRotationMatrix, 0);
         Matrix.multiplyMM(mvpMatrix, 0, mvpMatrix, 0, tempMatrix, 0);
 
@@ -892,7 +847,7 @@ public class Renderer implements GLSurfaceView.Renderer {
         Matrix.translateM(mercuryModelMatrix, 0, mercuryPos[0], mercuryPos[1], mercuryPos[2]);
         Matrix.scaleM(mercuryModelMatrix, 0, mercuryScaleFactor, mercuryScaleFactor, mercuryScaleFactor);
         Matrix.multiplyMM(mvpMatrix, 0, earthProjectionMatrix, 0, earthViewMatrix, 0);
-        float[] tempMatrix = new float[16];
+        float[] tempMatrix = scratchMatrix;
         Matrix.multiplyMM(tempMatrix, 0, mercuryModelMatrix, 0, mercuryRotationMatrix, 0);
         Matrix.multiplyMM(mvpMatrix, 0, mvpMatrix, 0, tempMatrix, 0);
 
@@ -909,7 +864,7 @@ public class Renderer implements GLSurfaceView.Renderer {
         Matrix.translateM(venusModelMatrix, 0, venusPos[0], venusPos[1], venusPos[2]);
         Matrix.scaleM(venusModelMatrix, 0, venusScaleFactor, venusScaleFactor, venusScaleFactor);
         Matrix.multiplyMM(mvpMatrix, 0, earthProjectionMatrix, 0, earthViewMatrix, 0);
-        float[] tempMatrix = new float[16];
+        float[] tempMatrix = scratchMatrix;
         Matrix.multiplyMM(tempMatrix, 0, venusModelMatrix, 0, venusRotationMatrix, 0);
         Matrix.multiplyMM(mvpMatrix, 0, mvpMatrix, 0, tempMatrix, 0);
 
@@ -926,7 +881,7 @@ public class Renderer implements GLSurfaceView.Renderer {
         Matrix.translateM(marsModelMatrix, 0, marsPos[0], marsPos[1], marsPos[2]);
         Matrix.scaleM(marsModelMatrix, 0, marsScaleFactor, marsScaleFactor, marsScaleFactor);
         Matrix.multiplyMM(mvpMatrix, 0, earthProjectionMatrix, 0, earthViewMatrix, 0);
-        float[] tempMatrix = new float[16];
+        float[] tempMatrix = scratchMatrix;
         Matrix.multiplyMM(tempMatrix, 0, marsModelMatrix, 0, marsRotationMatrix, 0);
         Matrix.multiplyMM(mvpMatrix, 0, mvpMatrix, 0, tempMatrix, 0);
 
@@ -943,7 +898,7 @@ public class Renderer implements GLSurfaceView.Renderer {
         Matrix.translateM(jupiterModelMatrix, 0, jupiterPos[0], jupiterPos[1], jupiterPos[2]);
         Matrix.scaleM(jupiterModelMatrix, 0, jupiterScaleFactor, jupiterScaleFactor, jupiterScaleFactor);
         Matrix.multiplyMM(mvpMatrix, 0, earthProjectionMatrix, 0, earthViewMatrix, 0);
-        float[] tempMatrix = new float[16];
+        float[] tempMatrix = scratchMatrix;
         Matrix.multiplyMM(tempMatrix, 0, jupiterModelMatrix, 0, jupiterRotationMatrix, 0);
         Matrix.multiplyMM(mvpMatrix, 0, mvpMatrix, 0, tempMatrix, 0);
 
@@ -960,7 +915,7 @@ public class Renderer implements GLSurfaceView.Renderer {
         Matrix.translateM(saturnModelMatrix, 0, saturnPos[0], saturnPos[1], saturnPos[2]);
         Matrix.scaleM(saturnModelMatrix, 0, saturnScaleFactor, saturnScaleFactor, saturnScaleFactor);
         Matrix.multiplyMM(mvpMatrix, 0, earthProjectionMatrix, 0, earthViewMatrix, 0);
-        float[] tempMatrix = new float[16];
+        float[] tempMatrix = scratchMatrix;
         Matrix.multiplyMM(tempMatrix, 0, saturnModelMatrix, 0, saturnRotationMatrix, 0);
         Matrix.multiplyMM(mvpMatrix, 0, mvpMatrix, 0, tempMatrix, 0);
 
@@ -969,9 +924,9 @@ public class Renderer implements GLSurfaceView.Renderer {
         sphere.drawPlanet(saturnTexture, mvpMatrix, tempMatrix, saturnLightDir, lightColor);
 
         // Draw Saturn rings with proper tilt (26.73° axial tilt)
-        float[] viewProjMatrix = new float[16];
+        float[] viewProjMatrix = ringViewProjMatrix;
         Matrix.multiplyMM(viewProjMatrix, 0, earthProjectionMatrix, 0, earthViewMatrix, 0);
-        float[] ringModelMatrix = new float[16];
+        float[] ringModelMatrix = ringModelScratch;
         Matrix.setIdentityM(ringModelMatrix, 0);
         Matrix.translateM(ringModelMatrix, 0, saturnPos[0], saturnPos[1], saturnPos[2]);
         // Apply Saturn's axial tilt to the rings
@@ -989,7 +944,7 @@ public class Renderer implements GLSurfaceView.Renderer {
         Matrix.translateM(uranusModelMatrix, 0, uranusPos[0], uranusPos[1], uranusPos[2]);
         Matrix.scaleM(uranusModelMatrix, 0, uranusScaleFactor, uranusScaleFactor, uranusScaleFactor);
         Matrix.multiplyMM(mvpMatrix, 0, earthProjectionMatrix, 0, earthViewMatrix, 0);
-        float[] tempMatrix = new float[16];
+        float[] tempMatrix = scratchMatrix;
         Matrix.multiplyMM(tempMatrix, 0, uranusModelMatrix, 0, uranusRotationMatrix, 0);
         Matrix.multiplyMM(mvpMatrix, 0, mvpMatrix, 0, tempMatrix, 0);
 
@@ -1006,7 +961,7 @@ public class Renderer implements GLSurfaceView.Renderer {
         Matrix.translateM(neptuneModelMatrix, 0, neptunePos[0], neptunePos[1], neptunePos[2]);
         Matrix.scaleM(neptuneModelMatrix, 0, neptuneScaleFactor, neptuneScaleFactor, neptuneScaleFactor);
         Matrix.multiplyMM(mvpMatrix, 0, earthProjectionMatrix, 0, earthViewMatrix, 0);
-        float[] tempMatrix = new float[16];
+        float[] tempMatrix = scratchMatrix;
         Matrix.multiplyMM(tempMatrix, 0, neptuneModelMatrix, 0, neptuneRotationMatrix, 0);
         Matrix.multiplyMM(mvpMatrix, 0, mvpMatrix, 0, tempMatrix, 0);
 
@@ -1067,8 +1022,8 @@ public class Renderer implements GLSurfaceView.Renderer {
     }
 
     // Update transition progress and motion blur intensity during camera movement
-    private synchronized void updateTransition() {
-        float newProgress = transitionProgress + TRANSITION_SPEED;
+    private synchronized void updateTransition(float frames) {
+        float newProgress = transitionProgress + TRANSITION_SPEED * frames;
         if (newProgress >= 1.0f) {
             transitionProgress = 1.0f;
             isTransitioning = false;

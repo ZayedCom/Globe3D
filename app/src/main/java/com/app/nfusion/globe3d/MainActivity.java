@@ -17,6 +17,8 @@ import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
 import android.view.animation.Animation;
 import android.view.animation.LinearInterpolator;
 import android.view.animation.Transformation;
@@ -28,6 +30,11 @@ import android.widget.TextView;
 import android.os.Debug;
 
 import androidx.annotation.NonNull;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -69,6 +76,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        setupEdgeToEdge();
 
         // Increment launch count
         incrementLaunchCount();
@@ -156,6 +164,7 @@ public class MainActivity extends Activity {
         btnPerformance.setOnClickListener(v -> {
             performanceInfoVisible = !performanceInfoVisible;
             tvPerformanceInfo.setVisibility(performanceInfoVisible ? View.VISIBLE : View.GONE);
+            handler.removeCallbacks(updatePerformanceInfoRunnable); // Never run two update chains at once
             if (performanceInfoVisible) {
                 handler.post(updatePerformanceInfoRunnable);
             }
@@ -173,12 +182,106 @@ public class MainActivity extends Activity {
         });
     }
 
+    // Draw behind system bars and display cutouts, and offset the controls using the window insets
+    @SuppressWarnings("deprecation") // Bar colors are only set below Android 15
+    private void setupEdgeToEdge() {
+        Window window = getWindow();
+        WindowCompat.setDecorFitsSystemWindows(window, false);
+
+        // Let the 3D scene extend into the cutout area in both portrait and landscape
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.getAttributes().layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.getAttributes().layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
+
+        // Below Android 15 the bars are not transparent by default, which would tint the scene
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            window.setStatusBarColor(android.graphics.Color.TRANSPARENT);
+            window.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+        }
+
+        // The scene is always dark, so the system bar icons must always be light
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, window.getDecorView());
+        controller.setAppearanceLightStatusBars(false);
+        controller.setAppearanceLightNavigationBars(false);
+
+        View root = findViewById(R.id.root_layout);
+        View planetName = findViewById(R.id.tv_planet_name);
+        View performanceButton = findViewById(R.id.btn_performance);
+        View performanceText = findViewById(R.id.tv_performance_info);
+        View infoButton = findViewById(R.id.btn_info);
+        View hint = findViewById(R.id.swipe_hint_container);
+        View dialog = findViewById(R.id.info_dialog);
+
+        // Remember the designed margins and padding so repeated inset dispatches never accumulate
+        final int[] planetNameBase = marginsOf(planetName);
+        final int[] performanceButtonBase = marginsOf(performanceButton);
+        final int[] performanceTextBase = marginsOf(performanceText);
+        final int[] infoButtonBase = marginsOf(infoButton);
+        final int[] hintBase = marginsOf(hint);
+        final int dialogLeft = dialog.getPaddingLeft();
+        final int dialogTop = dialog.getPaddingTop();
+        final int dialogRight = dialog.getPaddingRight();
+        final int dialogBottom = dialog.getPaddingBottom();
+
+        ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
+            Insets bars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+
+            // Margins are start/end relative, so map the physical left/right insets to start/end
+            boolean rtl = view.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            int startInset = rtl ? bars.right : bars.left;
+            int endInset = rtl ? bars.left : bars.right;
+
+            // Planet name: keep clear of the status bar / cutout on top and the cutout on either side
+            applyMargins(planetName, planetNameBase[0] + startInset, planetNameBase[1] + bars.top,
+                    planetNameBase[2] + endInset, planetNameBase[3]);
+            applyMargins(performanceButton, performanceButtonBase[0] + startInset, performanceButtonBase[1] + bars.top,
+                    performanceButtonBase[2], performanceButtonBase[3]);
+            applyMargins(performanceText, performanceTextBase[0] + startInset, performanceTextBase[1],
+                    performanceTextBase[2], performanceTextBase[3]);
+            applyMargins(infoButton, infoButtonBase[0], infoButtonBase[1] + bars.top,
+                    infoButtonBase[2] + endInset, infoButtonBase[3]);
+            applyMargins(hint, hintBase[0], hintBase[1], hintBase[2], hintBase[3] + bars.bottom);
+            dialog.setPadding(dialogLeft + bars.left, dialogTop + bars.top,
+                    dialogRight + bars.right, dialogBottom + bars.bottom);
+
+            return windowInsets;
+        });
+        ViewCompat.requestApplyInsets(root);
+    }
+
+    // Get the current {start, top, end, bottom} margins of a view
+    private static int[] marginsOf(View view) {
+        ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) view.getLayoutParams();
+        return new int[]{params.getMarginStart(), params.topMargin, params.getMarginEnd(), params.bottomMargin};
+    }
+
+    // Apply start, top, end and bottom margins to a view if they changed
+    private static void applyMargins(View view, int start, int top, int end, int bottom) {
+        ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) view.getLayoutParams();
+        if (params.getMarginStart() != start || params.topMargin != top
+                || params.getMarginEnd() != end || params.bottomMargin != bottom) {
+            params.setMarginStart(start);
+            params.setMarginEnd(end);
+            params.topMargin = top;
+            params.bottomMargin = bottom;
+            view.setLayoutParams(params);
+        }
+    }
+
     // Runnable for updating planet name display periodically
     private final Runnable updatePlanetNameRunnable = new Runnable() {
         @Override
         public void run() {
             if (renderer != null) {
-                tvPlanetName.setText(renderer.getCameraTargetName());
+                String name = renderer.getCameraTargetName();
+                if (!name.contentEquals(tvPlanetName.getText())) {
+                    tvPlanetName.setText(name);
+                }
             }
             handler.postDelayed(this, 100); // Update every 100ms
         }
@@ -192,10 +295,8 @@ public class MainActivity extends Activity {
                 // Get FPS from renderer
                 float fps = renderer.getFps();
 
-                // Calculate triangle count (approximate: 120x120 sphere = 120*120*2 = 28,800 triangles per sphere)
-                int trianglesPerSphere = 120 * 120 * 2;
-                int numSpheres = 4; // Earth, Moon, Sun, Background
-                int totalTriangles = trianglesPerSphere * numSpheres;
+                // Get triangle count from renderer
+                int totalTriangles = renderer.getTriangleCount();
 
                 // Get app memory usage (not device memory)
                 Runtime runtime = Runtime.getRuntime();
@@ -582,8 +683,6 @@ public class MainActivity extends Activity {
             if (isTextView && targetView instanceof TextView tv) {
                 // Apply shader to text paint for iOS 4 style shimmer
                 Paint paint = tv.getPaint();
-                // Ensure text color is white (base color)
-                tv.setTextColor(0xFFFFFFFF);
                 // Apply shader with varying alpha - creates highlight effect
                 // The shader replaces text color, so use white with varying alpha
                 paint.setShader(gradient);
@@ -610,6 +709,8 @@ public class MainActivity extends Activity {
             this.paint = new Paint(Paint.ANTI_ALIAS_FLAG);
             this.maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             this.maskPaint.setShader(gradient);
+            // SRC_ATOP only paints where the icon already has pixels, so the shimmer never spills outside it
+            this.maskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP));
 
             // Copy bounds from original
             if (original != null) {
@@ -636,17 +737,8 @@ public class MainActivity extends Activity {
             // Draw original icon first
             originalDrawable.draw(canvas);
 
-            // Draw the gradient shimmer on top using SCREEN mode,
-            // which adds brightness - white on white makes it brighter (iOS 4 style)
-            maskPaint.setShader(gradient);
-            maskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SCREEN));
+            // Draw the gradient highlight only on top of the icon's own pixels (SRC_ATOP, iOS 4 style)
             canvas.drawRect(getBounds(), maskPaint);
-
-            // Now mask it to only show where the icon is (using DST_IN)
-            // This ensures shimmer only appears ON the icon pixels, not behind it
-            Paint iconMaskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            iconMaskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
-            originalDrawable.draw(canvas);
 
             canvas.restoreToCount(saveCount);
         }

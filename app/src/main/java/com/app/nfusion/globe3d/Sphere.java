@@ -6,12 +6,19 @@ import java.nio.FloatBuffer;
 import java.nio.ShortBuffer;
 
 import android.opengl.GLES32;
+import android.util.Log;
 
 public class Sphere {
 
     // Static constants
+    private static final String TAG = "Globe3D.Sphere"; // Log tag
+    public static final int ATTR_POSITION = 0; // Attribute location for vertex positions in every shader program
+    public static final int ATTR_TEXCOORD = 1; // Attribute location for texture coordinates in every shader program
+    public static final int ATTR_NORMAL = 2; // Attribute location for vertex normals in every shader program
     private static final int LATITUDE_BANDS = 120; // Number of horizontal divisions for sphere geometry
     private static final int LONGITUDE_BANDS = 120; // Number of vertical divisions for sphere geometry
+    public static final int TRIANGLES_PER_SPHERE = LATITUDE_BANDS * LONGITUDE_BANDS * 2; // Triangles in one sphere
+    public static final int RING_TRIANGLES = 120 * 2; // Triangles in the ring disc
 
     // Private instance variables - Buffers
     private FloatBuffer vertexBuffer; // Buffer containing sphere vertex positions
@@ -19,6 +26,18 @@ public class Sphere {
     private FloatBuffer normalBuffer; // Buffer containing vertex normal vectors
     private ShortBuffer indexBuffer; // Buffer containing triangle indices for rendering
     private int numIndices; // Total number of triangle indices for rendering
+
+    // Private instance variables - Buffer objects
+    private int vertexVbo; // GPU buffer containing sphere vertex positions
+    private int texVbo; // GPU buffer containing sphere texture coordinates
+    private int normalVbo; // GPU buffer containing sphere vertex normals
+    private int indexIbo; // GPU buffer containing sphere triangle indices
+    private int ringVertexVbo; // GPU buffer containing ring vertex positions
+    private int ringTexVbo; // GPU buffer containing ring texture coordinates
+    private int ringIndexIbo; // GPU buffer containing ring triangle indices
+
+    // Final instance fields
+    private final float[] ringMvp = new float[16]; // Reusable ring model-view-projection matrix
 
     // Private instance variables - Ring buffers
     private FloatBuffer ringVertexBuffer; // Buffer containing ring vertex positions
@@ -34,14 +53,6 @@ public class Sphere {
     private int programSun; // OpenGL shader program ID for rendering Sun
     private int programRings; // OpenGL shader program ID for rendering rings
 
-    // Private instance variables - Shader attributes
-    private int positionHandler; // Shader attribute location for vertex positions
-    private int textureCoordinateHandler; // Shader attribute location for texture coordinates
-    private int normalHandler; // Shader attribute location for vertex normals
-    private int planetPositionHandler; // Shader attribute location for planet positions
-    private int planetTextureCoordinateHandler; // Shader attribute location for planet texture coordinates
-    private int planetNormalHandler; // Shader attribute location for planet normals
-
     // Private instance variables - Shader uniforms - Earth
     private int earthTextureUniformHandler; // Shader uniform location for Earth texture
     private int earthNightTextureUniformHandler; // Shader uniform location for Earth night texture
@@ -50,6 +61,7 @@ public class Sphere {
     private int earthCloudAlphaUniformHandler; // Shader uniform location for cloud transparency
     private int earthSpecularTextureUniformHandler; // Shader uniform location for Earth specular map
     private int earthNormalTextureUniformHandler; // Shader uniform location for Earth normal map
+    private int earthModelMatrixUniformHandler; // Shader uniform location for Earth model matrix
 
     // Private instance variables - Shader uniforms - Sun
     private int sunTextureUniformHandler; // Shader uniform location for Sun texture
@@ -89,6 +101,7 @@ public class Sphere {
     public void init() {
         generateSphere();
         generateRings();
+        createBuffers();
 
         // Vertex shader code for rendering the sphere (basic version)
         String vertexShaderCode =
@@ -119,24 +132,13 @@ public class Sphere {
                         "}";
 
         // Fragment shader code for rendering the sphere (basic version for background)
+        // The background only needs a single texture sample (the old version also sampled an unbound cloud sampler)
         String sphereFragmentShaderCode =
-                "precision mediump float;" +                                                            // Set floating-point precision
-                        "uniform sampler2D uEarthTexture;" +                                            // Uniform sampler for earth texture
-                        "uniform sampler2D uCloudTexture;" +                                            // Uniform sampler for cloud texture
-                        "uniform float uCloudRotation;" +                                               // Uniform for cloud rotation (degrees)
-                        "uniform float uCloudAlpha;" +                                                  // Uniform for cloud transparency
-                        "varying vec2 vTexCoord;" +                                                     // Varying variable to receive texture coordinates from vertex shader
+                "precision mediump float;" +
+                        "uniform sampler2D uEarthTexture;" +
+                        "varying vec2 vTexCoord;" +
                         "void main() {" +
-                        "  float rotationOffset = uCloudRotation / 360.0;" +                            // Convert rotation degrees to texture offset
-                        "  float rotatedU = mod(vTexCoord.x + rotationOffset, 1.0);" +                  // Wrap horizontally for seamless clouds
-                        "  vec2 rotatedCoord = vec2(rotatedU, vTexCoord.y);" +                          // Use rotated horizontal coordinate
-                        "  vec4 earthColor = texture2D(uEarthTexture, vTexCoord);" +                    // Sample earth texture
-                        "  vec4 cloudSample = texture2D(uCloudTexture, rotatedCoord);" +                // Sample cloud texture
-                        "  float cloudMask = cloudSample.r;" +                                          // Use red channel as intensity
-                        "  float blendFactor = cloudMask * uCloudAlpha;" +                              // Compute blend factor with alpha
-                        "  vec3 cloudColor = vec3(cloudMask);" +                                        // Convert to grayscale color
-                        "  vec3 finalColor = mix(earthColor.rgb, cloudColor, clamp(blendFactor, 0.0, 1.0));" + // Blend colors
-                        "  gl_FragColor = vec4(finalColor, earthColor.a);" +                            // Output final color
+                        "  gl_FragColor = vec4(texture2D(uEarthTexture, vTexCoord).rgb, 1.0);" +
                         "}";
 
         // Fragment shader code for Earth with specular and normal maps
@@ -248,20 +250,6 @@ public class Sphere {
                         "  gl_FragColor = vec4(finalColor, sunColor.a);" +                               // Output final color with glow
                         "}";
 
-        // Fragment shader code for rendering the moon with clouds
-        String moonFragmentShaderCode =
-                "precision mediump float;" +                                                            // Set floating-point precision
-                        "uniform sampler2D uCloudTexture;" +                                            // Uniform sampler for cloud texture
-                        "varying vec2 vTexCoord;" +                                                     // Varying variable to receive texture coordinates from vertex shader
-                        "void main() {" +
-                        "  vec4 cloudColor = texture2D(uCloudTexture, vTexCoord);" +                    // Sample cloud texture at given texture coordinates
-                        "  if (cloudColor.r < 0.1 && cloudColor.g < 0.1 && cloudColor.b < 0.1) {" +
-                        "    discard;" +                                                                // Discard fragments with black color in the cloud texture
-                        "  } else {" +
-                        "    gl_FragColor = cloudColor;" +                                              // Set fragment color to cloud color if not discarded
-                        "  }" +
-                        "}";
-
         // Fragment shader code for rendering with motion blur effect
         String motionBlurFragmentShaderCode =
                 "precision mediump float;" +                                                            // Set floating-point precision
@@ -303,7 +291,6 @@ public class Sphere {
         int earthFragmentShader = loadShader(GLES32.GL_FRAGMENT_SHADER, earthFragmentShaderCode);
         int planetFragmentShader = loadShader(GLES32.GL_FRAGMENT_SHADER, planetFragmentShaderCode);
         int sunFragmentShader = loadShader(GLES32.GL_FRAGMENT_SHADER, sunFragmentShaderCode);
-        int cloudFragmentShader = loadShader(GLES32.GL_FRAGMENT_SHADER, moonFragmentShaderCode);
         int motionBlurFragmentShader = loadShader(GLES32.GL_FRAGMENT_SHADER, motionBlurFragmentShaderCode);
 
         // Fragment shader code for rings with alpha transparency
@@ -321,45 +308,15 @@ public class Sphere {
 
         int ringFragmentShader = loadShader(GLES32.GL_FRAGMENT_SHADER, ringFragmentShaderCode);
 
-        programEarth = GLES32.glCreateProgram();
-        GLES32.glAttachShader(programEarth, earthVertexShader);
-        GLES32.glAttachShader(programEarth, earthFragmentShader);
-        GLES32.glLinkProgram(programEarth);
+        // Link every program with the same fixed attribute locations so shared handles are valid on all devices
+        programEarth = createProgram("earth", earthVertexShader, earthFragmentShader);
+        programPlanet = createProgram("planet", planetVertexShader, planetFragmentShader);
+        programSun = createProgram("sun", vertexShader, sunFragmentShader);
+        programBackground = createProgram("background", vertexShader, sphereFragmentShader);
+        programMotionBlur = createProgram("motionBlur", vertexShader, motionBlurFragmentShader);
+        programRings = createProgram("rings", vertexShader, ringFragmentShader);
 
-        programPlanet = GLES32.glCreateProgram();
-        GLES32.glAttachShader(programPlanet, planetVertexShader);
-        GLES32.glAttachShader(programPlanet, planetFragmentShader);
-        GLES32.glLinkProgram(programPlanet);
-
-        programSun = GLES32.glCreateProgram();
-        GLES32.glAttachShader(programSun, vertexShader);
-        GLES32.glAttachShader(programSun, sunFragmentShader);
-        GLES32.glLinkProgram(programSun);
-
-        // OpenGL shader program ID for rendering Moon
-        int programMoon = GLES32.glCreateProgram();
-        GLES32.glAttachShader(programMoon, vertexShader);
-        GLES32.glAttachShader(programMoon, cloudFragmentShader);
-        GLES32.glLinkProgram(programMoon);
-
-        programBackground = GLES32.glCreateProgram();
-        GLES32.glAttachShader(programBackground, vertexShader);
-        GLES32.glAttachShader(programBackground, sphereFragmentShader);
-        GLES32.glLinkProgram(programBackground);
-
-        programMotionBlur = GLES32.glCreateProgram();
-        GLES32.glAttachShader(programMotionBlur, vertexShader);
-        GLES32.glAttachShader(programMotionBlur, motionBlurFragmentShader);
-        GLES32.glLinkProgram(programMotionBlur);
-
-        programRings = GLES32.glCreateProgram();
-        GLES32.glAttachShader(programRings, vertexShader);
-        GLES32.glAttachShader(programRings, ringFragmentShader);
-        GLES32.glLinkProgram(programRings);
-
-        positionHandler = GLES32.glGetAttribLocation(programEarth, "aPosition");
-        textureCoordinateHandler = GLES32.glGetAttribLocation(programEarth, "aTexCoord");
-        normalHandler = GLES32.glGetAttribLocation(programEarth, "aNormal");
+        earthModelMatrixUniformHandler = GLES32.glGetUniformLocation(programEarth, "uModelMatrix");
         earthTextureUniformHandler = GLES32.glGetUniformLocation(programEarth, "uEarthTexture");
         earthNightTextureUniformHandler = GLES32.glGetUniformLocation(programEarth, "uEarthNightTexture");
         earthCloudTextureUniformHandler = GLES32.glGetUniformLocation(programEarth, "uCloudTexture");
@@ -382,9 +339,6 @@ public class Sphere {
         matrixHandlerMotionBlur = GLES32.glGetUniformLocation(programMotionBlur, "uMVPMatrix");
         matrixHandlerSun = GLES32.glGetUniformLocation(programSun, "uMVPMatrix");
         matrixHandlerPlanet = GLES32.glGetUniformLocation(programPlanet, "uMVPMatrix");
-        planetPositionHandler = GLES32.glGetAttribLocation(programPlanet, "aPosition");
-        planetTextureCoordinateHandler = GLES32.glGetAttribLocation(programPlanet, "aTexCoord");
-        planetNormalHandler = GLES32.glGetAttribLocation(programPlanet, "aNormal");
         planetTextureUniformHandler = GLES32.glGetUniformLocation(programPlanet, "uPlanetTexture");
         planetLightDirectionUniformHandler = GLES32.glGetUniformLocation(programPlanet, "uLightDirection");
         planetLightColorUniformHandler = GLES32.glGetUniformLocation(programPlanet, "uLightColor");
@@ -393,11 +347,45 @@ public class Sphere {
         ringMatrixHandler = GLES32.glGetUniformLocation(programRings, "uMVPMatrix");
     }
 
-    // Load a shader of the specified type with the given code
+    // Create a program with fixed attribute locations and log any link failure
+    private int createProgram(String name, int vertexShader, int fragmentShader) {
+        int program = GLES32.glCreateProgram();
+        GLES32.glAttachShader(program, vertexShader);
+        GLES32.glAttachShader(program, fragmentShader);
+        GLES32.glBindAttribLocation(program, ATTR_POSITION, "aPosition");
+        GLES32.glBindAttribLocation(program, ATTR_TEXCOORD, "aTexCoord");
+        GLES32.glBindAttribLocation(program, ATTR_NORMAL, "aNormal");
+        GLES32.glLinkProgram(program);
+
+        int[] status = new int[1];
+        GLES32.glGetProgramiv(program, GLES32.GL_LINK_STATUS, status, 0);
+        if (status[0] == 0) {
+            Log.e(TAG, "Program '" + name + "' failed to link: " + GLES32.glGetProgramInfoLog(program));
+        } else {
+            Log.d(TAG, "Program '" + name + "' linked: aPosition=" + GLES32.glGetAttribLocation(program, "aPosition")
+                    + " aTexCoord=" + GLES32.glGetAttribLocation(program, "aTexCoord")
+                    + " aNormal=" + GLES32.glGetAttribLocation(program, "aNormal"));
+        }
+        return program;
+    }
+
+    // Load a shader of the specified type with the given code and log any compile failure
+    @SuppressWarnings({"SpellCheckingInspection", "AssignmentToMethodParameter"})
     private int loadShader(int type, String shaderCode) {
         int shader = GLES32.glCreateShader(type);
+        if (type == GLES32.GL_FRAGMENT_SHADER) {
+            // Use highp where the GPU supports it so texture coordinates stay precise on large textures
+            shaderCode = shaderCode.replace("precision mediump float;",
+                    "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n");
+        }
         GLES32.glShaderSource(shader, shaderCode);
         GLES32.glCompileShader(shader);
+
+        int[] status = new int[1];
+        GLES32.glGetShaderiv(shader, GLES32.GL_COMPILE_STATUS, status, 0);
+        if (status[0] == 0) {
+            Log.e(TAG, "Shader compile failed: " + GLES32.glGetShaderInfoLog(shader));
+        }
         return shader;
     }
 
@@ -534,22 +522,70 @@ public class Sphere {
         ringIndexBuffer.put(indices).position(0);
     }
 
+    // Upload a client-side buffer to a new GPU buffer object and return its id
+    private int uploadBuffer(int target, java.nio.Buffer data, int sizeInBytes) {
+        int[] id = new int[1];
+        GLES32.glGenBuffers(1, id, 0);
+        GLES32.glBindBuffer(target, id[0]);
+        data.position(0);
+        GLES32.glBufferData(target, sizeInBytes, data, GLES32.GL_STATIC_DRAW);
+        GLES32.glBindBuffer(target, 0);
+        return id[0];
+    }
+
+    // Upload the sphere and ring geometry to GPU buffers once
+    private void createBuffers() {
+        vertexVbo = uploadBuffer(GLES32.GL_ARRAY_BUFFER, vertexBuffer, vertexBuffer.capacity() * 4);
+        texVbo = uploadBuffer(GLES32.GL_ARRAY_BUFFER, texBuffer, texBuffer.capacity() * 4);
+        normalVbo = uploadBuffer(GLES32.GL_ARRAY_BUFFER, normalBuffer, normalBuffer.capacity() * 4);
+        indexIbo = uploadBuffer(GLES32.GL_ELEMENT_ARRAY_BUFFER, indexBuffer, indexBuffer.capacity() * 2);
+        ringVertexVbo = uploadBuffer(GLES32.GL_ARRAY_BUFFER, ringVertexBuffer, ringVertexBuffer.capacity() * 4);
+        ringTexVbo = uploadBuffer(GLES32.GL_ARRAY_BUFFER, ringTexBuffer, ringTexBuffer.capacity() * 4);
+        ringIndexIbo = uploadBuffer(GLES32.GL_ELEMENT_ARRAY_BUFFER, ringIndexBuffer, ringIndexBuffer.capacity() * 2);
+    }
+
+    // Bind the sphere geometry and enable its attributes
+    private void bindSphere(boolean withNormals) {
+        GLES32.glBindBuffer(GLES32.GL_ARRAY_BUFFER, vertexVbo);
+        GLES32.glVertexAttribPointer(ATTR_POSITION, 3, GLES32.GL_FLOAT, false, 0, 0);
+        GLES32.glEnableVertexAttribArray(ATTR_POSITION);
+
+        GLES32.glBindBuffer(GLES32.GL_ARRAY_BUFFER, texVbo);
+        GLES32.glVertexAttribPointer(ATTR_TEXCOORD, 2, GLES32.GL_FLOAT, false, 0, 0);
+        GLES32.glEnableVertexAttribArray(ATTR_TEXCOORD);
+
+        if (withNormals) {
+            GLES32.glBindBuffer(GLES32.GL_ARRAY_BUFFER, normalVbo);
+            GLES32.glVertexAttribPointer(ATTR_NORMAL, 3, GLES32.GL_FLOAT, false, 0, 0);
+            GLES32.glEnableVertexAttribArray(ATTR_NORMAL);
+        }
+        GLES32.glBindBuffer(GLES32.GL_ELEMENT_ARRAY_BUFFER, indexIbo);
+    }
+
+    // Draw the bound sphere, then disable its attributes and unbind the buffers
+    private void drawSphereElements(boolean withNormals) {
+        GLES32.glDrawElements(GLES32.GL_TRIANGLES, numIndices, GLES32.GL_UNSIGNED_SHORT, 0);
+        GLES32.glDisableVertexAttribArray(ATTR_POSITION);
+        GLES32.glDisableVertexAttribArray(ATTR_TEXCOORD);
+        if (withNormals) {
+            GLES32.glDisableVertexAttribArray(ATTR_NORMAL);
+        }
+        GLES32.glBindBuffer(GLES32.GL_ARRAY_BUFFER, 0);
+        GLES32.glBindBuffer(GLES32.GL_ELEMENT_ARRAY_BUFFER, 0);
+    }
+
     // Draw the Earth using the specified Earth and cloud textures and MVP matrix
     public void drawEarth(int earthTexture, int earthNightTexture, int cloudTexture, int specularTexture, int normalTexture, float cloudRotation, float cloudAlpha, float[] mvpMatrix, float[] modelMatrix, float[] lightDirection, float[] lightColor) {
         GLES32.glUseProgram(programEarth);
-
-        GLES32.glVertexAttribPointer(positionHandler, 3, GLES32.GL_FLOAT, false, 0, vertexBuffer);
-        GLES32.glEnableVertexAttribArray(positionHandler);
-
-        GLES32.glVertexAttribPointer(textureCoordinateHandler, 2, GLES32.GL_FLOAT, false, 0, texBuffer);
-        GLES32.glEnableVertexAttribArray(textureCoordinateHandler);
-
-        GLES32.glVertexAttribPointer(normalHandler, 3, GLES32.GL_FLOAT, false, 0, normalBuffer);
-        GLES32.glEnableVertexAttribArray(normalHandler);
+        bindSphere(true);
 
         GLES32.glActiveTexture(GLES32.GL_TEXTURE0);
         GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, earthTexture);
         GLES32.glUniform1i(earthTextureUniformHandler, 0);
+
+        GLES32.glActiveTexture(GLES32.GL_TEXTURE1);
+        GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, cloudTexture);
+        GLES32.glUniform1i(earthCloudTextureUniformHandler, 1);
 
         GLES32.glActiveTexture(GLES32.GL_TEXTURE2);
         GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, earthNightTexture);
@@ -563,71 +599,20 @@ public class Sphere {
         GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, normalTexture);
         GLES32.glUniform1i(earthNormalTextureUniformHandler, 4);
 
-        // Set all uniforms before binding cloud texture
         GLES32.glUniform1f(earthCloudRotationUniformHandler, cloudRotation);
         GLES32.glUniform1f(earthCloudAlphaUniformHandler, cloudAlpha);
         GLES32.glUniform3fv(sunLightDirectionUniformHandler, 1, lightDirection, 0);
         GLES32.glUniform3fv(sunLightColorUniformHandler, 1, lightColor, 0);
         GLES32.glUniformMatrix4fv(matrixHandler, 1, false, mvpMatrix, 0);
-        int modelMatrixHandler = GLES32.glGetUniformLocation(programEarth, "uModelMatrix");
-        GLES32.glUniformMatrix4fv(modelMatrixHandler, 1, false, modelMatrix, 0);
+        GLES32.glUniformMatrix4fv(earthModelMatrixUniformHandler, 1, false, modelMatrix, 0);
 
-        // Bind cloud texture LAST, RIGHT BEFORE drawing, to prevent blend/transparency state from affecting it
-        // This ensures the texture parameters are fresh and not corrupted by blending operations
-        GLES32.glActiveTexture(GLES32.GL_TEXTURE1);
-        GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, cloudTexture);
-        // CRITICAL: Force ALL texture parameters EVERY frame to prevent blend/transparency from corrupting texture state
-        GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_BASE_LEVEL, 0);
-        GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_MAX_LEVEL, 0);
-        GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_MIN_FILTER, GLES32.GL_LINEAR);
-        GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_MAG_FILTER, GLES32.GL_LINEAR);
-        GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_WRAP_S, GLES32.GL_REPEAT);
-        GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_WRAP_T, GLES32.GL_REPEAT);
-        // Force texture LOD bias to 0 to always use the base mipmap level (full resolution)
-        try {
-            GLES32.glTexParameterf(GLES32.GL_TEXTURE_2D, 0x8501, 0.0f); // GL_TEXTURE_LOD_BIAS
-        } catch (Exception e) {
-            // LOD bias not available, continue without it
-        }
-        // Re-apply anisotropic filtering if available
-        try {
-            String extensions = GLES32.glGetString(GLES32.GL_EXTENSIONS);
-            if (extensions != null) {
-                boolean hasAnisotropic = extensions.contains("GL_EXT_texture_filter_anisotropic") ||
-                        extensions.contains("texture_filter_anisotropic") ||
-                        extensions.contains("GL_ARB_texture_filter_anisotropic");
-                if (hasAnisotropic) {
-                    final float[] maxAnisotropy = new float[1];
-                    GLES32.glGetFloatv(0x84FE, maxAnisotropy, 0);
-                    if (maxAnisotropy[0] > 0) {
-                        GLES32.glTexParameterf(GLES32.GL_TEXTURE_2D, 0x84FF, Math.min(16.0f, maxAnisotropy[0]));
-                    }
-                }
-            }
-        } catch (Exception e) {
-            // Anisotropic filtering not available, continue without it
-        }
-        GLES32.glUniform1i(earthCloudTextureUniformHandler, 1);
-
-        GLES32.glDrawElements(GLES32.GL_TRIANGLES, numIndices, GLES32.GL_UNSIGNED_SHORT, indexBuffer);
-
-        GLES32.glDisableVertexAttribArray(positionHandler);
-        GLES32.glDisableVertexAttribArray(textureCoordinateHandler);
-        GLES32.glDisableVertexAttribArray(normalHandler);
+        drawSphereElements(true);
     }
 
     // Draw a planet with realistic lighting using the specified planet texture, MVP matrix, model matrix, light direction, and light color
     public void drawPlanet(int planetTexture, float[] mvpMatrix, float[] modelMatrix, float[] lightDirection, float[] lightColor) {
         GLES32.glUseProgram(programPlanet);
-
-        GLES32.glVertexAttribPointer(planetPositionHandler, 3, GLES32.GL_FLOAT, false, 0, vertexBuffer);
-        GLES32.glEnableVertexAttribArray(planetPositionHandler);
-
-        GLES32.glVertexAttribPointer(planetTextureCoordinateHandler, 2, GLES32.GL_FLOAT, false, 0, texBuffer);
-        GLES32.glEnableVertexAttribArray(planetTextureCoordinateHandler);
-
-        GLES32.glVertexAttribPointer(planetNormalHandler, 3, GLES32.GL_FLOAT, false, 0, normalBuffer);
-        GLES32.glEnableVertexAttribArray(planetNormalHandler);
+        bindSphere(true);
 
         GLES32.glActiveTexture(GLES32.GL_TEXTURE0);
         GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, planetTexture);
@@ -638,34 +623,22 @@ public class Sphere {
         GLES32.glUniformMatrix4fv(matrixHandlerPlanet, 1, false, mvpMatrix, 0);
         GLES32.glUniformMatrix4fv(planetModelMatrixUniformHandler, 1, false, modelMatrix, 0);
 
-        GLES32.glDrawElements(GLES32.GL_TRIANGLES, numIndices, GLES32.GL_UNSIGNED_SHORT, indexBuffer);
-
-        GLES32.glDisableVertexAttribArray(planetPositionHandler);
-        GLES32.glDisableVertexAttribArray(planetTextureCoordinateHandler);
-        GLES32.glDisableVertexAttribArray(planetNormalHandler);
+        drawSphereElements(true);
     }
 
     // Draw the background space texture as a large sphere with depth testing disabled
     public void drawBackground(int backgroundTexture, float[] mvpMatrix) {
         GLES32.glUseProgram(programBackground);
         GLES32.glDisable(GLES32.GL_DEPTH_TEST);
+        bindSphere(false);
 
-        GLES32.glVertexAttribPointer(positionHandler, 3, GLES32.GL_FLOAT, false, 0, vertexBuffer);
-        GLES32.glEnableVertexAttribArray(positionHandler);
-
-        GLES32.glVertexAttribPointer(textureCoordinateHandler, 2, GLES32.GL_FLOAT, false, 0, texBuffer);
-        GLES32.glEnableVertexAttribArray(textureCoordinateHandler);
-
-        GLES32.glActiveTexture(GLES32.GL_TEXTURE2);
+        GLES32.glActiveTexture(GLES32.GL_TEXTURE0);
         GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, backgroundTexture);
-        GLES32.glUniform1i(backgroundTextureUniformHandler, 2);
+        GLES32.glUniform1i(backgroundTextureUniformHandler, 0);
 
         GLES32.glUniformMatrix4fv(matrixHandlerBackground, 1, false, mvpMatrix, 0);
 
-        GLES32.glDrawElements(GLES32.GL_TRIANGLES, numIndices, GLES32.GL_UNSIGNED_SHORT, indexBuffer);
-
-        GLES32.glDisableVertexAttribArray(positionHandler);
-        GLES32.glDisableVertexAttribArray(textureCoordinateHandler);
+        drawSphereElements(false);
         GLES32.glEnable(GLES32.GL_DEPTH_TEST);
     }
 
@@ -673,12 +646,7 @@ public class Sphere {
     public void drawBackgroundWithBlur(int backgroundTexture, float[] mvpMatrix, float blurIntensity) {
         GLES32.glUseProgram(programMotionBlur);
         GLES32.glDisable(GLES32.GL_DEPTH_TEST);
-
-        GLES32.glVertexAttribPointer(positionHandler, 3, GLES32.GL_FLOAT, false, 0, vertexBuffer);
-        GLES32.glEnableVertexAttribArray(positionHandler);
-
-        GLES32.glVertexAttribPointer(textureCoordinateHandler, 2, GLES32.GL_FLOAT, false, 0, texBuffer);
-        GLES32.glEnableVertexAttribArray(textureCoordinateHandler);
+        bindSphere(false);
 
         GLES32.glActiveTexture(GLES32.GL_TEXTURE0);
         GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, backgroundTexture);
@@ -695,35 +663,23 @@ public class Sphere {
 
         GLES32.glUniformMatrix4fv(matrixHandlerMotionBlur, 1, false, mvpMatrix, 0);
 
-        GLES32.glDrawElements(GLES32.GL_TRIANGLES, numIndices, GLES32.GL_UNSIGNED_SHORT, indexBuffer);
-
-        GLES32.glDisableVertexAttribArray(positionHandler);
-        GLES32.glDisableVertexAttribArray(textureCoordinateHandler);
+        drawSphereElements(false);
         GLES32.glEnable(GLES32.GL_DEPTH_TEST);
     }
 
     // Draw the Sun using the specified Sun texture and MVP matrix with glow effect
     public void drawSun(int sunTexture, float[] mvpMatrix, float glowIntensity) {
         GLES32.glUseProgram(programSun);
-
-        GLES32.glVertexAttribPointer(positionHandler, 3, GLES32.GL_FLOAT, false, 0, vertexBuffer);
-        GLES32.glEnableVertexAttribArray(positionHandler);
-
-        GLES32.glVertexAttribPointer(textureCoordinateHandler, 2, GLES32.GL_FLOAT, false, 0, texBuffer);
-        GLES32.glEnableVertexAttribArray(textureCoordinateHandler);
+        bindSphere(false);
 
         GLES32.glActiveTexture(GLES32.GL_TEXTURE0);
         GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, sunTexture);
         GLES32.glUniform1i(sunTextureUniformHandler, 0);
 
         GLES32.glUniform1f(sunGlowIntensityUniformHandler, glowIntensity);
-
         GLES32.glUniformMatrix4fv(matrixHandlerSun, 1, false, mvpMatrix, 0);
 
-        GLES32.glDrawElements(GLES32.GL_TRIANGLES, numIndices, GLES32.GL_UNSIGNED_SHORT, indexBuffer);
-
-        GLES32.glDisableVertexAttribArray(positionHandler);
-        GLES32.glDisableVertexAttribArray(textureCoordinateHandler);
+        drawSphereElements(false);
     }
 
     // Draw rings using the specified ring texture, view-projection matrix, and model matrix
@@ -731,17 +687,19 @@ public class Sphere {
         GLES32.glUseProgram(programRings);
         GLES32.glEnable(GLES32.GL_BLEND);
         GLES32.glBlendFunc(GLES32.GL_SRC_ALPHA, GLES32.GL_ONE_MINUS_SRC_ALPHA);
-        GLES32.glDepthMask(false); // Allow drawing behind planet
+        GLES32.glDepthMask(false); // Don't write depth so the ring never hides anything drawn after it
 
         // Calculate ring MVP
-        float[] ringMvp = new float[16];
         android.opengl.Matrix.multiplyMM(ringMvp, 0, viewProjMatrix, 0, modelMatrix, 0);
 
-        GLES32.glVertexAttribPointer(positionHandler, 3, GLES32.GL_FLOAT, false, 0, ringVertexBuffer);
-        GLES32.glEnableVertexAttribArray(positionHandler);
+        GLES32.glBindBuffer(GLES32.GL_ARRAY_BUFFER, ringVertexVbo);
+        GLES32.glVertexAttribPointer(ATTR_POSITION, 3, GLES32.GL_FLOAT, false, 0, 0);
+        GLES32.glEnableVertexAttribArray(ATTR_POSITION);
 
-        GLES32.glVertexAttribPointer(textureCoordinateHandler, 2, GLES32.GL_FLOAT, false, 0, ringTexBuffer);
-        GLES32.glEnableVertexAttribArray(textureCoordinateHandler);
+        GLES32.glBindBuffer(GLES32.GL_ARRAY_BUFFER, ringTexVbo);
+        GLES32.glVertexAttribPointer(ATTR_TEXCOORD, 2, GLES32.GL_FLOAT, false, 0, 0);
+        GLES32.glEnableVertexAttribArray(ATTR_TEXCOORD);
+        GLES32.glBindBuffer(GLES32.GL_ELEMENT_ARRAY_BUFFER, ringIndexIbo);
 
         GLES32.glActiveTexture(GLES32.GL_TEXTURE0);
         GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, ringTexture);
@@ -749,10 +707,12 @@ public class Sphere {
 
         GLES32.glUniformMatrix4fv(ringMatrixHandler, 1, false, ringMvp, 0);
 
-        GLES32.glDrawElements(GLES32.GL_TRIANGLES, ringNumIndices, GLES32.GL_UNSIGNED_SHORT, ringIndexBuffer);
+        GLES32.glDrawElements(GLES32.GL_TRIANGLES, ringNumIndices, GLES32.GL_UNSIGNED_SHORT, 0);
 
-        GLES32.glDisableVertexAttribArray(positionHandler);
-        GLES32.glDisableVertexAttribArray(textureCoordinateHandler);
+        GLES32.glDisableVertexAttribArray(ATTR_POSITION);
+        GLES32.glDisableVertexAttribArray(ATTR_TEXCOORD);
+        GLES32.glBindBuffer(GLES32.GL_ARRAY_BUFFER, 0);
+        GLES32.glBindBuffer(GLES32.GL_ELEMENT_ARRAY_BUFFER, 0);
         GLES32.glDepthMask(true);
     }
 
