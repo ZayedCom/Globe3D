@@ -36,7 +36,7 @@ public class Renderer implements GLSurfaceView.Renderer {
     // Static constants - Rotation speeds
     private static final float sunRotationSpeed = 0.01f; // Sun rotation speed per frame
     private static final float mercuryRotationSpeed = 0.015f; // Mercury rotation speed per frame
-    private static final float venusRotationSpeed = 0.002f; // Venus rotation speed per frame (retrograde)
+    private static final float venusRotationSpeed = 0.002f; // Venus's rotation speed per frame (retrograde)
     private static final float earthRotationSpeed = 0.025f; // Earth rotation speed per frame
     private static final float marsRotationSpeed = 0.026f; // Mars rotation speed per frame
     private static final float jupiterRotationSpeed = 0.05f; // Jupiter rotation speed per frame
@@ -70,13 +70,13 @@ public class Renderer implements GLSurfaceView.Renderer {
     private static final float moonScaleFactor = 0.095f; // Moon size relative to Earth
     private static final float cloudAlpha = 0.5f; // Cloud layer transparency level
 
-    // Final instance variables
+    // Final instance fields
     private final Context context; // Android context for loading resources
     private final float[] mvpMatrix = new float[16]; // Model-view-projection transformation matrix
     private final float[] earthViewMatrix = new float[16]; // Camera view transformation matrix
     private final float[] earthProjectionMatrix = new float[16]; // Perspective projection matrix
 
-    // Final instance variables - Model matrices
+    // Final instance fields - Model matrices
     private final float[] sunModelMatrix = new float[16]; // Sun position and scale matrix
     private final float[] mercuryModelMatrix = new float[16]; // Mercury position and scale matrix
     private final float[] venusModelMatrix = new float[16]; // Venus position and scale matrix
@@ -88,10 +88,10 @@ public class Renderer implements GLSurfaceView.Renderer {
     private final float[] neptuneModelMatrix = new float[16]; // Neptune position and scale matrix
     private final float[] moonModelMatrix = new float[16]; // Moon position and scale matrix
 
-    // Final instance variables - Rotation matrices
+    // Final instance fields - Rotation matrices
     private final float[] sunRotationMatrix = new float[16]; // Sun rotation transformation matrix
     private final float[] mercuryRotationMatrix = new float[16]; // Mercury rotation transformation matrix
-    private final float[] venusRotationMatrix = new float[16]; // Venus rotation transformation matrix
+    private final float[] venusRotationMatrix = new float[16]; // Venus's rotation transformation matrix
     private final float[] earthRotationMatrix = new float[16]; // Earth rotation transformation matrix
     private final float[] marsRotationMatrix = new float[16]; // Mars rotation transformation matrix
     private final float[] jupiterRotationMatrix = new float[16]; // Jupiter rotation transformation matrix
@@ -124,7 +124,7 @@ public class Renderer implements GLSurfaceView.Renderer {
     // Private instance variables - Rotation angles
     private float sunAngle; // Current Sun rotation angle
     private float mercuryAngle; // Current Mercury rotation angle
-    private float venusAngle; // Current Venus rotation angle
+    private float venusAngle; // Current Venus's rotation angle
     private float earthAngle; // Current Earth rotation angle
     private float marsAngle; // Current Mars rotation angle
     private float jupiterAngle; // Current Jupiter rotation angle
@@ -199,13 +199,13 @@ public class Renderer implements GLSurfaceView.Renderer {
     // Static constants - Transitions
     private static final float TRANSITION_SPEED = 0.015f; // Speed of camera transition per frame (slower for better blur visibility)
 
-    // Final instance variables - Transitions and lighting
+    // Final instance fields - Transitions and lighting
     private final float[] transitionStartPos = new float[3]; // Camera target position at start of transition
     private final float[] backgroundMatrix = new float[16]; // Background sphere transformation matrix
     private final float[] lightDirection = new float[3]; // Direction of sunlight (from Sun to Earth)
     private final float[] lightColor = new float[]{1.2f, 1.1f, 0.9f}; // Color of sunlight (warm white)
 
-    // Private instance variables - Transitions
+    // Private instance variable - Transitions
     private volatile boolean isTransitioning = false; // Whether camera is transitioning between targets
     private volatile float transitionProgress = 0.0f; // Progress of camera transition (0.0 to 1.0)
     private float motionBlurIntensity = 0.0f; // Motion blur strength during transitions
@@ -419,6 +419,7 @@ public class Renderer implements GLSurfaceView.Renderer {
                         "}";
 
         // Simple fragment shader for white orbit lines with 70% transparency
+        @SuppressWarnings("SpellCheckingInspection")
         String orbitFragmentShaderCode =
                 "precision mediump float;" +
                         "void main() {" +

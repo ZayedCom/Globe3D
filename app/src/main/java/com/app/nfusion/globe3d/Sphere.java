@@ -39,7 +39,7 @@ public class Sphere {
     private int textureCoordinateHandler; // Shader attribute location for texture coordinates
     private int normalHandler; // Shader attribute location for vertex normals
     private int planetPositionHandler; // Shader attribute location for planet positions
-    private int planetTexCoordHandler; // Shader attribute location for planet texture coordinates
+    private int planetTextureCoordinateHandler; // Shader attribute location for planet texture coordinates
     private int planetNormalHandler; // Shader attribute location for planet normals
 
     // Private instance variables - Shader uniforms - Earth
@@ -85,6 +85,7 @@ public class Sphere {
     private int ringMatrixHandler; // Shader uniform location for ring MVP matrix
 
     // Initialize the sphere geometry, shaders, and OpenGL programs
+    @SuppressWarnings("SpellCheckingInspection")
     public void init() {
         generateSphere();
         generateRings();
@@ -382,7 +383,7 @@ public class Sphere {
         matrixHandlerSun = GLES32.glGetUniformLocation(programSun, "uMVPMatrix");
         matrixHandlerPlanet = GLES32.glGetUniformLocation(programPlanet, "uMVPMatrix");
         planetPositionHandler = GLES32.glGetAttribLocation(programPlanet, "aPosition");
-        planetTexCoordHandler = GLES32.glGetAttribLocation(programPlanet, "aTexCoord");
+        planetTextureCoordinateHandler = GLES32.glGetAttribLocation(programPlanet, "aTexCoord");
         planetNormalHandler = GLES32.glGetAttribLocation(programPlanet, "aNormal");
         planetTextureUniformHandler = GLES32.glGetUniformLocation(programPlanet, "uPlanetTexture");
         planetLightDirectionUniformHandler = GLES32.glGetUniformLocation(programPlanet, "uLightDirection");
@@ -478,7 +479,7 @@ public class Sphere {
         int numIndices = segments * (rings - 1) * 6;
 
         float[] vertices = new float[3 * numVertices];
-        float[] texCoords = new float[2 * numVertices];
+        float[] textureCoordinates = new float[2 * numVertices];
         short[] indices = new short[numIndices];
 
         float innerRadius = 1.2f; // Slightly larger than planet
@@ -501,8 +502,8 @@ public class Sphere {
                 // Texture coordinates
                 float u = seg / (float) segments;
                 float v = ring / (float) (rings - 1);
-                texCoords[texIndex++] = u;
-                texCoords[texIndex++] = v;
+                textureCoordinates[texIndex++] = u;
+                textureCoordinates[texIndex++] = v;
             }
         }
 
@@ -526,8 +527,8 @@ public class Sphere {
         ringVertexBuffer = ByteBuffer.allocateDirect(vertices.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
         ringVertexBuffer.put(vertices).position(0);
 
-        ringTexBuffer = ByteBuffer.allocateDirect(texCoords.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
-        ringTexBuffer.put(texCoords).position(0);
+        ringTexBuffer = ByteBuffer.allocateDirect(textureCoordinates.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+        ringTexBuffer.put(textureCoordinates).position(0);
 
         ringIndexBuffer = ByteBuffer.allocateDirect(indices.length * 2).order(ByteOrder.nativeOrder()).asShortBuffer();
         ringIndexBuffer.put(indices).position(0);
@@ -622,8 +623,8 @@ public class Sphere {
         GLES32.glVertexAttribPointer(planetPositionHandler, 3, GLES32.GL_FLOAT, false, 0, vertexBuffer);
         GLES32.glEnableVertexAttribArray(planetPositionHandler);
 
-        GLES32.glVertexAttribPointer(planetTexCoordHandler, 2, GLES32.GL_FLOAT, false, 0, texBuffer);
-        GLES32.glEnableVertexAttribArray(planetTexCoordHandler);
+        GLES32.glVertexAttribPointer(planetTextureCoordinateHandler, 2, GLES32.GL_FLOAT, false, 0, texBuffer);
+        GLES32.glEnableVertexAttribArray(planetTextureCoordinateHandler);
 
         GLES32.glVertexAttribPointer(planetNormalHandler, 3, GLES32.GL_FLOAT, false, 0, normalBuffer);
         GLES32.glEnableVertexAttribArray(planetNormalHandler);
@@ -640,7 +641,7 @@ public class Sphere {
         GLES32.glDrawElements(GLES32.GL_TRIANGLES, numIndices, GLES32.GL_UNSIGNED_SHORT, indexBuffer);
 
         GLES32.glDisableVertexAttribArray(planetPositionHandler);
-        GLES32.glDisableVertexAttribArray(planetTexCoordHandler);
+        GLES32.glDisableVertexAttribArray(planetTextureCoordinateHandler);
         GLES32.glDisableVertexAttribArray(planetNormalHandler);
     }
 

@@ -225,7 +225,7 @@ public class SurfaceView extends GLSurfaceView {
 
         // Approximate sphere radius in screen space (adjust based on zoom and screen size)
         // Use a larger radius to be more conservative - we want to ensure we're definitely outside
-        // This accounts for Earth, Sun, and Moon at different zoom levels
+        // Accounts for Earth, Sun, and Moon at different zoom levels
         float approximateRadius = Math.min(getWidth(), getHeight()) * 0.35f;
 
         // Touch is on empty space if it's far from center

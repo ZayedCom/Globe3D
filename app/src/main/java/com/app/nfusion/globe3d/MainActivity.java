@@ -3,6 +3,7 @@ package com.app.nfusion.globe3d;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.SharedPreferences;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -242,10 +243,12 @@ public class MainActivity extends Activity {
         infoContentLayout.removeAllViews();
 
         // Set dialog to half screen height and center it
-        android.view.Display display = getWindowManager().getDefaultDisplay();
-        android.graphics.Point size = new android.graphics.Point();
-        display.getSize(size);
-        int screenHeight = size.y;
+        int screenHeight;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            screenHeight = getWindowManager().getCurrentWindowMetrics().getBounds().height();
+        } else {
+            screenHeight = getResources().getDisplayMetrics().heightPixels;
+        }
         int dialogMaxHeight = screenHeight / 2;
 
         FrameLayout.LayoutParams containerParams = (FrameLayout.LayoutParams) infoContentContainer.getLayoutParams();
@@ -458,7 +461,7 @@ public class MainActivity extends Activity {
                     startShimmerAnimation();
                     hintShownThisSession = true;
                 }
-            }, 2000); // 2 second delay after loading
+            }, 2000); // 2-second delay after loading
         }
     }
 
@@ -633,8 +636,8 @@ public class MainActivity extends Activity {
             // Draw original icon first
             originalDrawable.draw(canvas);
 
-            // Draw the gradient shimmer on top using SCREEN mode
-            // SCREEN mode adds brightness - white on white makes it brighter (iOS 4 style)
+            // Draw the gradient shimmer on top using SCREEN mode,
+            // which adds brightness - white on white makes it brighter (iOS 4 style)
             maskPaint.setShader(gradient);
             maskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SCREEN));
             canvas.drawRect(getBounds(), maskPaint);
@@ -664,6 +667,7 @@ public class MainActivity extends Activity {
         }
 
         @Override
+        @SuppressWarnings("deprecation")
         public int getOpacity() {
             return originalDrawable != null ? originalDrawable.getOpacity() : android.graphics.PixelFormat.TRANSLUCENT;
         }
