@@ -203,7 +203,7 @@
         app:trackHeight="4dp"
         app:trackStopIndicatorSize="0dp" />
 
-    <com.app.nfusion.globe3d.ContactTicksView
+    <com.app.nfusion.globe3d.ui.view.ContactTicksView
         android:id="@+id/contact_ticks"
         android:layout_width="match_parent"
         android:layout_height="18dp" />

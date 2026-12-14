@@ -1,4 +1,9 @@
-package com.app.nfusion.globe3d;
+package com.app.nfusion.globe3d.render;
+
+import com.app.nfusion.globe3d.R;
+import com.app.nfusion.globe3d.data.EclipseData;
+import com.app.nfusion.globe3d.data.PlanetData;
+import com.app.nfusion.globe3d.data.SolarSystemData;
 
 import android.content.Context;
 import android.opengl.GLES32;
@@ -1490,7 +1495,6 @@ public class Renderer implements GLSurfaceView.Renderer {
                         "  gl_Position = vec4(aPosition, 0.0, 1.0);" +
                         "}";
         // Radial (zoom) blur towards the screen center, strongest at the edges
-        @SuppressWarnings("SpellCheckingInspection")
         String fragmentCode =
                 "precision mediump float;" +
                         "uniform sampler2D uScene;" +
@@ -1522,7 +1526,6 @@ public class Renderer implements GLSurfaceView.Renderer {
         blurIntensityHandler = GLES32.glGetUniformLocation(blurProgram, "uBlurIntensity");
 
         // Soft blur of the scene behind the focused planet: samples spread over a disc
-        @SuppressWarnings("SpellCheckingInspection")
         String gaussFragmentCode =
                 "precision mediump float;" +
                         "uniform sampler2D uScene;" +

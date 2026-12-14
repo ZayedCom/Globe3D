@@ -1,4 +1,9 @@
-package com.app.nfusion.globe3d;
+package com.app.nfusion.globe3d.ui;
+
+import com.app.nfusion.globe3d.R;
+import com.app.nfusion.globe3d.render.ar.ArRenderer;
+import com.app.nfusion.globe3d.ui.view.ArLabelView;
+import com.app.nfusion.globe3d.ui.view.SurfaceView;
 
 import android.Manifest;
 import android.annotation.SuppressLint;

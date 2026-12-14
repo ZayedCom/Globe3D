@@ -1,4 +1,4 @@
-package com.app.nfusion.globe3d;
+package com.app.nfusion.globe3d.ui.view;
 
 import android.content.Context;
 import android.graphics.Canvas;

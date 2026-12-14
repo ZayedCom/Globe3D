@@ -1,4 +1,4 @@
-package com.app.nfusion.globe3d;
+package com.app.nfusion.globe3d.render;
 
 import android.opengl.GLES32;
 import android.util.Log;

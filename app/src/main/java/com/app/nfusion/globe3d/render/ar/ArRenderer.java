@@ -1,4 +1,9 @@
-package com.app.nfusion.globe3d;
+package com.app.nfusion.globe3d.render.ar;
+
+import com.app.nfusion.globe3d.R;
+import com.app.nfusion.globe3d.data.SolarSystemData;
+import com.app.nfusion.globe3d.render.Sphere;
+import com.app.nfusion.globe3d.render.TextureHelper;
 
 import android.content.Context;
 import android.opengl.GLES11Ext;

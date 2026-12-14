@@ -1,4 +1,6 @@
-package com.app.nfusion.globe3d;
+package com.app.nfusion.globe3d.data;
+
+import com.app.nfusion.globe3d.R;
 
 import android.content.Context;
 

@@ -5,13 +5,13 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <com.app.nfusion.globe3d.SurfaceView
+    <com.app.nfusion.globe3d.ui.view.SurfaceView
         android:id="@+id/gl_surface_view"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
     <!-- Body Markers And Names Over The 3D View -->
-    <com.app.nfusion.globe3d.MarkerView
+    <com.app.nfusion.globe3d.ui.view.MarkerView
         android:id="@+id/marker_view"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />

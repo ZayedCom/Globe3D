@@ -1,4 +1,5 @@
-package com.app.nfusion.globe3d;
+package com.app.nfusion.globe3d.data;
+
 
 // Real solar system data and the position math that drives the simulation clock
 public final class SolarSystemData {

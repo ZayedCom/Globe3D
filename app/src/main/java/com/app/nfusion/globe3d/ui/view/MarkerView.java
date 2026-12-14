@@ -1,4 +1,8 @@
-package com.app.nfusion.globe3d;
+package com.app.nfusion.globe3d.ui.view;
+
+import com.app.nfusion.globe3d.R;
+import com.app.nfusion.globe3d.data.SolarSystemData;
+import com.app.nfusion.globe3d.render.Renderer;
 
 import android.content.Context;
 import android.graphics.Canvas;

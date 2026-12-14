@@ -1,4 +1,14 @@
-package com.app.nfusion.globe3d;
+package com.app.nfusion.globe3d.ui;
+
+import com.app.nfusion.globe3d.R;
+import com.app.nfusion.globe3d.data.EclipseData;
+import com.app.nfusion.globe3d.data.PlanetData;
+import com.app.nfusion.globe3d.data.SolarSystemData;
+import com.app.nfusion.globe3d.render.Renderer;
+import com.app.nfusion.globe3d.ui.view.ContactTicksView;
+import com.app.nfusion.globe3d.ui.view.MarkerView;
+import com.app.nfusion.globe3d.ui.view.ParticleView;
+import com.app.nfusion.globe3d.ui.view.SurfaceView;
 
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;

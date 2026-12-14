@@ -1,4 +1,4 @@
-package com.app.nfusion.globe3d;
+package com.app.nfusion.globe3d.ui.view;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
@@ -27,7 +27,7 @@ public class SurfaceView extends GLSurfaceView {
     private static final float TAP_MIN_RADIUS_DP = 24.0f; // Minimum touch radius around a body in density-independent pixels
 
     // Private instance variables - Core components
-    private com.app.nfusion.globe3d.Renderer renderer; // OpenGL renderer managing the 3D scene
+    private com.app.nfusion.globe3d.render.Renderer renderer; // OpenGL renderer managing the 3D scene
     private SwipeListener swipeListener; // Listener for swipe events to hide hint
     private TapListener tapListener; // Listener for taps on the 3D view to collapse the menu
 
@@ -92,7 +92,7 @@ public class SurfaceView extends GLSurfaceView {
 
     // Initialize the renderer and gesture detectors
     private void init(Context context) {
-        renderer = new com.app.nfusion.globe3d.Renderer(context);
+        renderer = new com.app.nfusion.globe3d.render.Renderer(context);
         orbitAzimuth = renderer.getCameraAzimuth();
         setEGLContextClientVersion(3);
         // Prefer a 24-bit depth buffer (falls back to 16-bit) to avoid z-fighting over the 0.1..1000 depth range
@@ -169,7 +169,7 @@ public class SurfaceView extends GLSurfaceView {
                         final float minRadius = TAP_MIN_RADIUS_DP * getResources().getDisplayMetrics().density;
                         queueEvent(() -> {
                             int body = renderer.pickBody(tapX, tapY, minRadius);
-                            if (body == com.app.nfusion.globe3d.Renderer.NO_BODY) {
+                            if (body == com.app.nfusion.globe3d.render.Renderer.NO_BODY) {
                                 renderer.togglePause();
                             } else {
                                 renderer.flyTo(body);
@@ -298,8 +298,8 @@ public class SurfaceView extends GLSurfaceView {
             // Detect horizontal swipe gestures
             if (Math.abs(diffX) > Math.abs(diffY)) {
                 if (Math.abs(diffX) > SWIPE_THRESHOLD && Math.abs(velocityX) > SWIPE_VELOCITY_THRESHOLD) {
-                    // Swipe left (positive diffX) cycles forward: Earth → Sun → Moon → Earth
-                    // Swipe right (negative diffX) cycles backward: Earth → Moon → Sun → Earth
+                    // Swipe left (positive diffX) cycles forward: Earth ΓåÆ Sun ΓåÆ Moon ΓåÆ Earth
+                    // Swipe right (negative diffX) cycles backward: Earth ΓåÆ Moon ΓåÆ Sun ΓåÆ Earth
                     boolean swipeLeft = diffX > 0;
                     queueEvent(() -> renderer.cycleCameraTarget(swipeLeft));
 

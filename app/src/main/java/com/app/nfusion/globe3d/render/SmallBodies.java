@@ -1,4 +1,6 @@
-package com.app.nfusion.globe3d;
+package com.app.nfusion.globe3d.render;
+
+import com.app.nfusion.globe3d.data.SolarSystemData;
 
 import android.opengl.GLES32;
 import android.util.Log;
