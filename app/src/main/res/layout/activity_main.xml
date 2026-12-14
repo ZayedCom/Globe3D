@@ -24,7 +24,7 @@
         android:layout_height="wrap_content"
         android:layout_alignParentTop="true"
         android:layout_centerHorizontal="true"
-        android:layout_toEndOf="@id/btn_performance"
+        android:layout_toEndOf="@id/btn_info"
         android:layout_toStartOf="@id/btn_menu"
         android:layout_marginTop="28dp"
         android:ellipsize="end"
@@ -40,9 +40,9 @@
         android:textSize="24sp"
         android:textStyle="bold" />
 
-    <!-- Performance Button (Top Left) -->
+    <!-- Info Button (Top Left) -->
     <ImageButton
-        android:id="@+id/btn_performance"
+        android:id="@+id/btn_info"
         android:layout_width="48dp"
         android:layout_height="48dp"
         android:layout_alignParentStart="true"
@@ -50,18 +50,18 @@
         android:layout_marginStart="16dp"
         android:layout_marginTop="16dp"
         android:background="@drawable/bg_button"
-        android:contentDescription="@string/performance_info"
+        android:contentDescription="@string/planet_info"
         android:elevation="8dp"
         android:padding="8dp"
         android:scaleType="fitCenter"
-        android:src="@drawable/ic_performance_chart" />
+        android:src="@drawable/ic_planet_info" />
 
     <!-- Performance Info Text (Below Button) -->
     <TextView
         android:id="@+id/tv_performance_info"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_below="@id/btn_performance"
+        android:layout_below="@id/btn_info"
         android:layout_alignParentStart="true"
         android:layout_marginTop="8dp"
         android:layout_marginStart="16dp"
@@ -104,20 +104,9 @@
         android:visibility="gone">
 
         <ImageButton
-            android:id="@+id/btn_menu_info"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:background="@drawable/bg_button_state"
-            android:contentDescription="@string/menu_planet_info"
-            android:padding="8dp"
-            android:scaleType="fitCenter"
-            android:src="@drawable/ic_planet_info" />
-
-        <ImageButton
             android:id="@+id/btn_menu_time"
             android:layout_width="48dp"
             android:layout_height="48dp"
-            android:layout_marginTop="10dp"
             android:background="@drawable/bg_button_state"
             android:contentDescription="@string/menu_time"
             android:padding="8dp"
@@ -167,6 +156,53 @@
             android:padding="8dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_quiz" />
+
+    </LinearLayout>
+
+    <!-- Layers Panel (Bottom, Hidden By Default) -->
+    <LinearLayout
+        android:id="@+id/layers_panel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_alignParentBottom="true"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="40dp"
+        android:background="@drawable/bg_info_dialog"
+        android:clickable="true"
+        android:elevation="12dp"
+        android:focusable="true"
+        android:orientation="vertical"
+        android:padding="16dp"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:text="@string/layers"
+            android:textColor="#FFFFFF"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:id="@+id/layers_list"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/switch_performance"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:text="@string/layer_performance"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                app:thumbTint="@color/switch_thumb"
+                app:trackDecorationTint="@color/transparent"
+                app:trackTint="@color/switch_track" />
+
+        </LinearLayout>
 
     </LinearLayout>
 

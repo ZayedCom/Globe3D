@@ -33,6 +33,8 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.appcompat.widget.TooltipCompat;
 import androidx.core.graphics.Insets;
+import com.google.android.material.materialswitch.MaterialSwitch;
+
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -67,7 +69,8 @@ public class MainActivity extends ComponentActivity {
     private ImageButton btnMenu; // Menu button that expands and collapses the icon menu
     private LinearLayout menuContainer; // Container holding the icon-only menu buttons
     private final List<ImageButton> menuItems = new ArrayList<>(); // Menu buttons in display order
-    private ImageButton btnPerformance; // Performance button
+    private ImageButton btnInfo; // Planet info button at the top left
+    private LinearLayout layersPanel; // Panel holding the layer toggles
     private FrameLayout infoDialog; // Overlay dialog showing planet information
     private LinearLayout infoContentContainer; // Container for info dialog content
     private LinearLayout infoContentLayout; // Layout holding dynamically generated info rows
@@ -127,8 +130,8 @@ public class MainActivity extends ComponentActivity {
                                     if (btnMenu != null) {
                                         btnMenu.setVisibility(View.VISIBLE);
                                     }
-                                    if (btnPerformance != null) {
-                                        btnPerformance.setVisibility(View.VISIBLE);
+                                    if (btnInfo != null) {
+                                        btnInfo.setVisibility(View.VISIBLE);
                                     }
                                     // Check if we should show hint after loading completes
                                     checkAndShowHint();
@@ -143,7 +146,9 @@ public class MainActivity extends ComponentActivity {
         tvPlanetName = findViewById(R.id.tv_planet_name);
         btnMenu = findViewById(R.id.btn_menu);
         menuContainer = findViewById(R.id.menu_container);
-        btnPerformance = findViewById(R.id.btn_performance);
+        btnInfo = findViewById(R.id.btn_info);
+        layersPanel = findViewById(R.id.layers_panel);
+        MaterialSwitch switchPerformance = findViewById(R.id.switch_performance); // Layer toggle that shows or hides the performance info
         infoDialog = findViewById(R.id.info_dialog);
         infoContentContainer = findViewById(R.id.info_content_container);
         infoContentLayout = findViewById(R.id.info_content_layout);
@@ -156,7 +161,7 @@ public class MainActivity extends ComponentActivity {
         // Hide UI elements during loading
         tvPlanetName.setVisibility(View.GONE);
         btnMenu.setVisibility(View.GONE);
-        btnPerformance.setVisibility(View.GONE);
+        btnInfo.setVisibility(View.GONE);
 
         // Update planet name periodically
         handler.post(updatePlanetNameRunnable);
@@ -168,9 +173,21 @@ public class MainActivity extends ComponentActivity {
         // Handle the back gesture to close the menu or dialog before leaving
         setupBackHandling();
 
-        // Performance button click listener
-        btnPerformance.setOnClickListener(v -> {
-            performanceInfoVisible = !performanceInfoVisible;
+        // Info button click listener
+        btnInfo.setOnClickListener(v -> {
+            collapseMenu();
+            if (infoDialog.getVisibility() == View.VISIBLE) {
+                infoDialog.setVisibility(View.GONE);
+            } else {
+                closePanels();
+                updatePlanetInfo();
+                infoDialog.setVisibility(View.VISIBLE);
+            }
+        });
+
+        // Performance layer toggle listener
+        switchPerformance.setOnCheckedChangeListener((button, checked) -> {
+            performanceInfoVisible = checked;
             tvPerformanceInfo.setVisibility(performanceInfoVisible ? View.VISIBLE : View.GONE);
             handler.removeCallbacks(updatePerformanceInfoRunnable); // Never run two update chains at once
             if (performanceInfoVisible) {
@@ -192,7 +209,6 @@ public class MainActivity extends ComponentActivity {
 
     // Set up the menu button, the icon-only menu items, their tooltips and their click listeners
     private void setupMenu() {
-        menuItems.add(findViewById(R.id.btn_menu_info));
         menuItems.add(findViewById(R.id.btn_menu_time));
         menuItems.add(findViewById(R.id.btn_menu_layers));
         menuItems.add(findViewById(R.id.btn_menu_eclipse));
@@ -208,7 +224,7 @@ public class MainActivity extends ComponentActivity {
         }
 
         // The AR item stays hidden until ARCore is known to be supported
-        menuItems.get(4).setVisibility(View.GONE);
+        menuItems.get(3).setVisibility(View.GONE);
 
         // Menu button click listener
         btnMenu.setOnClickListener(v -> {
@@ -219,21 +235,30 @@ public class MainActivity extends ComponentActivity {
             }
         });
 
-        // Info menu item click listener
-        menuItems.get(0).setOnClickListener(v -> {
+        // Layers menu item click listener
+        menuItems.get(1).setOnClickListener(v -> {
             collapseMenu();
-            if (infoDialog.getVisibility() == View.VISIBLE) {
-                infoDialog.setVisibility(View.GONE);
+            if (layersPanel.getVisibility() == View.VISIBLE) {
+                layersPanel.setVisibility(View.GONE);
             } else {
-                updatePlanetInfo();
-                infoDialog.setVisibility(View.VISIBLE);
+                closePanels();
+                hideSwipeHint(); // The hint would overlap the bottom panel
+                layersPanel.setVisibility(View.VISIBLE);
             }
         });
 
         // Remaining feature items collapse the menu when tapped
-        for (int i = 1; i < menuItems.size(); i++) {
-            menuItems.get(i).setOnClickListener(v -> collapseMenu());
+        for (int i = 0; i < menuItems.size(); i++) {
+            if (i != 1) {
+                menuItems.get(i).setOnClickListener(v -> collapseMenu());
+            }
         }
+    }
+
+    // Close every open feature panel so only one is open at a time
+    private void closePanels() {
+        infoDialog.setVisibility(View.GONE);
+        layersPanel.setVisibility(View.GONE);
     }
 
     // Expand the menu with a staggered fade and slide down of each item
@@ -299,8 +324,9 @@ public class MainActivity extends ComponentActivity {
             public void handleOnBackPressed() {
                 if (menuExpanded) {
                     collapseMenu();
-                } else if (infoDialog.getVisibility() == View.VISIBLE) {
-                    infoDialog.setVisibility(View.GONE);
+                } else if (infoDialog.getVisibility() == View.VISIBLE
+                        || layersPanel.getVisibility() == View.VISIBLE) {
+                    closePanels();
                 } else {
                     // Nothing is open, so hand the back event to the default handling
                     setEnabled(false);
@@ -338,7 +364,8 @@ public class MainActivity extends ComponentActivity {
 
         View root = findViewById(R.id.root_layout);
         View planetName = findViewById(R.id.tv_planet_name);
-        View performanceButton = findViewById(R.id.btn_performance);
+        View infoButton = findViewById(R.id.btn_info);
+        View layers = findViewById(R.id.layers_panel);
         View performanceText = findViewById(R.id.tv_performance_info);
         View menuButton = findViewById(R.id.btn_menu);
         View menuItemsContainer = findViewById(R.id.menu_container);
@@ -347,7 +374,8 @@ public class MainActivity extends ComponentActivity {
 
         // Remember the designed margins and padding so repeated inset dispatches never accumulate
         final int[] planetNameBase = marginsOf(planetName);
-        final int[] performanceButtonBase = marginsOf(performanceButton);
+        final int[] infoButtonBase = marginsOf(infoButton);
+        final int[] layersBase = marginsOf(layers);
         final int[] performanceTextBase = marginsOf(performanceText);
         final int[] menuButtonBase = marginsOf(menuButton);
         final int[] menuItemsBase = marginsOf(menuItemsContainer);
@@ -369,8 +397,10 @@ public class MainActivity extends ComponentActivity {
             // Planet name: keep clear of the status bar / cutout on top and the cutout on either side
             applyMargins(planetName, planetNameBase[0] + startInset, planetNameBase[1] + bars.top,
                     planetNameBase[2] + endInset, planetNameBase[3]);
-            applyMargins(performanceButton, performanceButtonBase[0] + startInset, performanceButtonBase[1] + bars.top,
-                    performanceButtonBase[2], performanceButtonBase[3]);
+            applyMargins(infoButton, infoButtonBase[0] + startInset, infoButtonBase[1] + bars.top,
+                    infoButtonBase[2], infoButtonBase[3]);
+            applyMargins(layers, layersBase[0] + startInset, layersBase[1],
+                    layersBase[2] + endInset, layersBase[3] + bars.bottom);
             applyMargins(performanceText, performanceTextBase[0] + startInset, performanceTextBase[1],
                     performanceTextBase[2], performanceTextBase[3]);
             applyMargins(menuButton, menuButtonBase[0], menuButtonBase[1] + bars.top,

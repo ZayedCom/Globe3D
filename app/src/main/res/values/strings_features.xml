@@ -35,6 +35,7 @@
     <string name="layer_comets">Comets</string>
     <string name="layer_moons">Moons</string>
     <string name="layer_labels">Labels</string>
+    <string name="layer_performance">Performance</string>
     <string name="layer_atmosphere_glow">Atmosphere glow</string>
     <string name="layer_clouds">Clouds</string>
     <string name="layer_city_lights">City lights</string>
