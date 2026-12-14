@@ -35,7 +35,8 @@ public class Renderer implements GLSurfaceView.Renderer {
     public static final int MARKER_BELT = SolarSystemData.BODY_COUNT; // Marker slot of the asteroid belt label
     public static final int MARKER_COMET = SolarSystemData.BODY_COUNT + 1; // Marker slot of the comet label
     public static final int MARKER_MOON_FIRST = SolarSystemData.BODY_COUNT + 2; // Marker slot of the first major moon
-    public static final int MARKER_COUNT = MARKER_MOON_FIRST + SolarSystemData.MOON_COUNT; // Number of marker slots
+    public static final int MARKER_COUNT = MARKER_MOON_FIRST + SolarSystemData.MOON_COUNT + 1; // Number of marker slots
+    public static final int MARKER_SITE = MARKER_COUNT - 1; // Marker slot of the eclipse observer site on Earth
     private static final double BELT_LABEL_AU = 3.0; // Distance from the Sun of the point the belt label is attached to
 
     // Static constants - Timing
@@ -129,6 +130,24 @@ public class Renderer implements GLSurfaceView.Renderer {
     private float targetScreenY; // Screen y of the focused body in pixels
     private float targetScreenRadius; // Apparent radius of the focused body in pixels
 
+    // Private instance variables - Eclipse replay
+    private volatile EclipseData eclipse; // Eclipse being replayed, or null
+    private volatile boolean eclipseGround; // Whether the eclipse is shown from the ground instead of from space
+    private EclipseGround eclipseGroundView; // Renderer of the ground view
+    private EclipseSwipeListener eclipseSwipeListener; // Listener that is told about swipes while an eclipse is replayed
+    private final double[] eclipseElements = new double[6]; // Elements of the eclipse at the simulated date
+    private final double[] eclipseCircumstances = new double[6]; // Local circumstances at the observer at the simulated date
+    private final double[] eclipseAxisPoint = new double[3]; // Where the shadow axis crosses the fundamental plane, from Earth's center in render units
+    private final double[] eclipseAxisDirection = new double[3]; // Direction of the shadow axis towards the Sun
+    private final double[] eclipseSite = new double[3]; // Direction from Earth's center to the observer in world space
+    private final float[] eclipseRotation = new float[16]; // Rotation of Earth at the simulated date
+    private final float[] shadowPointFloat = new float[3]; // Shadow axis point for the shader
+    private final float[] shadowDirectionFloat = new float[3]; // Shadow axis direction for the shader
+    private final float[] shadowParamsFloat = new float[4]; // Shadow cone parameters for the shader
+    private final float[] shadowCenterFloat = new float[3]; // Earth's center for the shader
+    private final float[] vectorScratch = new float[4]; // Reusable vector for rotating Earth-fixed directions
+    private final float[] vectorResult = new float[4]; // Reusable result of rotating Earth-fixed directions
+
     // Private instance variables - State
     private volatile boolean isPaused = false; // Whether the simulation clock is paused
     private LoadingCallback loadingCallback; // Callback to notify when assets are loaded
@@ -155,6 +174,41 @@ public class Renderer implements GLSurfaceView.Renderer {
     @FunctionalInterface
     public interface LoadingCallback {
         void onAssetsLoaded();
+    }
+
+    // Interface for swipes while an eclipse is replayed (a swipe switches the eclipse instead of the planet)
+    @FunctionalInterface
+    public interface EclipseSwipeListener {
+        void onEclipseSwipe(boolean forward);
+    }
+
+    // Set the listener that is told about swipes while an eclipse is replayed
+    public void setEclipseSwipeListener(EclipseSwipeListener listener) {
+        eclipseSwipeListener = listener;
+    }
+
+    // Get the eclipse being replayed, or null
+    public EclipseData getEclipse() {
+        return eclipse;
+    }
+
+    // Whether the replayed eclipse is shown from the ground
+    public boolean isEclipseGround() {
+        return eclipseGround;
+    }
+
+    // Start replaying an eclipse (or stop with null) and choose between the view from space and from the ground
+    public synchronized void setEclipse(EclipseData data, boolean ground) {
+        eclipse = data;
+        eclipseGround = ground;
+        if (data != null) {
+            moonsViewPlanet = NO_BODY;
+            if (!isTransitioning && cameraTarget != SolarSystemData.EARTH) {
+                startTransition(SolarSystemData.EARTH);
+            }
+            cameraElevation = 0.0f;
+            zoomScale = 0.8f;
+        }
     }
 
     // Reset frame timing so the next frame does not simulate the time spent paused
@@ -371,7 +425,7 @@ public class Renderer implements GLSurfaceView.Renderer {
     // Get the camera target a marker slot stands for, or NO_BODY for the belt and comet labels
     private static int targetOfSlot(int slot) {
         if (slot < SolarSystemData.BODY_COUNT) return slot;
-        if (slot >= MARKER_MOON_FIRST) return SolarSystemData.MOON_FIRST + slot - MARKER_MOON_FIRST;
+        if (slot >= MARKER_MOON_FIRST && slot < MARKER_SITE) return SolarSystemData.MOON_FIRST + slot - MARKER_MOON_FIRST;
         return NO_BODY;
     }
 
@@ -382,7 +436,7 @@ public class Renderer implements GLSurfaceView.Renderer {
 
     // Fly the camera to a body with the same transition and blur as swiping
     public synchronized void flyTo(int target) {
-        if (isTransitioning || target == cameraTarget) return;
+        if (isTransitioning || target == cameraTarget || eclipse != null) return;
         zoomScale = 1.0f;
         highlightedTarget = target >= SolarSystemData.MOON_FIRST ? target : NO_BODY;
         startTransition(target);
@@ -468,6 +522,16 @@ public class Renderer implements GLSurfaceView.Renderer {
         GLES32.glBindFramebuffer(GLES32.GL_FRAMEBUFFER, applyBlur ? blurFramebuffer : 0);
         GLES32.glClear(GLES32.GL_COLOR_BUFFER_BIT | GLES32.GL_DEPTH_BUFFER_BIT);
 
+        // The ground view of an eclipse is drawn on its own, without any of the 3D scene
+        if (eclipse != null && eclipseGround) {
+            drawEclipseGround();
+            clearMarkers();
+            if (applyBlur) {
+                drawBlurPass();
+            }
+            return;
+        }
+
         // Place the camera, then build the view and projection matrices for this frame
         updateCamera();
 
@@ -510,6 +574,8 @@ public class Renderer implements GLSurfaceView.Renderer {
         sphere.init();
         smallBodies = new SmallBodies();
         smallBodies.init();
+        eclipseGroundView = new EclipseGround();
+        eclipseGroundView.init();
 
         bodyTextures[SolarSystemData.SUN] = TextureHelper.loadTexture(context, R.drawable.tex_sun);
         bodyTextures[SolarSystemData.MERCURY] = TextureHelper.loadTexture(context, R.drawable.tex_mercury);
@@ -718,6 +784,100 @@ public class Renderer implements GLSurfaceView.Renderer {
             }
         }
         updatePositions();
+        if (eclipse != null) {
+            updateEclipseGeometry();
+        }
+    }
+
+    // Place the shadow axis of the replayed eclipse on Earth and put the Moon on that axis
+    private void updateEclipseGeometry() {
+        EclipseData data = eclipse;
+        double date;
+        synchronized (this) {
+            date = julianDate;
+        }
+        data.elements(date, eclipseElements);
+        double x = eclipseElements[0];
+        double y = eclipseElements[1];
+        double declination = eclipseElements[2];
+        double axisLongitude = -eclipseElements[3]; // The hour angle of the axis is measured westwards
+        double earthRadius = SolarSystemData.radiusUnits(SolarSystemData.EARTH);
+
+        // Axes of the fundamental plane in Earth-fixed coordinates: z towards the Sun, east and north in the plane
+        double cosD = Math.cos(declination);
+        double sinD = Math.sin(declination);
+        double cosL = Math.cos(axisLongitude);
+        double sinL = Math.sin(axisLongitude);
+        double[] axis = {cosD * cosL, cosD * sinL, sinD};
+        double[] point = {x * -sinL + y * (-sinD * cosL), x * cosL + y * (-sinD * sinL), y * cosD};
+
+        // Rotate to world space with the same rotation Earth is drawn with
+        updateRotation(SolarSystemData.EARTH);
+        System.arraycopy(rotationMatrix, 0, eclipseRotation, 0, 16);
+        rotateEarthFixed(axis, eclipseAxisDirection, 1.0);
+        rotateEarthFixed(point, eclipseAxisPoint, earthRadius);
+
+        // The Moon sits on the shadow axis, which is what puts the shadow on Earth
+        double[] earthPosition = bodyPositions[SolarSystemData.EARTH];
+        for (int i = 0; i < 3; i++) {
+            bodyPositions[SolarSystemData.MOON][i] = earthPosition[i] + eclipseAxisPoint[i]
+                    + eclipseAxisDirection[i] * SolarSystemData.MOON_DISTANCE_UNITS;
+        }
+
+        // Direction from Earth's center to the observer
+        double latitude = Math.toRadians(data.observerLatitude);
+        double longitude = Math.toRadians(data.observerLongitude);
+        double[] observer = {Math.cos(latitude) * Math.cos(longitude), Math.cos(latitude) * Math.sin(longitude), Math.sin(latitude)};
+        rotateEarthFixed(observer, eclipseSite, 1.0);
+    }
+
+    // Turn an Earth-fixed vector (x to longitude 0, y to longitude 90 east, z to the north pole) into world space, scaled
+    private void rotateEarthFixed(double[] earthFixed, double[] out, double scale) {
+        // The sphere texture has longitude 0 at local -x and the pole at local y
+        vectorScratch[0] = (float) -earthFixed[0];
+        vectorScratch[1] = (float) earthFixed[2];
+        vectorScratch[2] = (float) earthFixed[1];
+        vectorScratch[3] = 0.0f;
+        Matrix.multiplyMV(vectorResult, 0, eclipseRotation, 0, vectorScratch, 0);
+        out[0] = vectorResult[0] * scale;
+        out[1] = vectorResult[1] * scale;
+        out[2] = vectorResult[2] * scale;
+    }
+
+    // Draw the eclipse as seen from the ground at the simulated date
+    private void drawEclipseGround() {
+        EclipseData data = eclipse;
+        double date;
+        synchronized (this) {
+            date = julianDate;
+        }
+        data.localCircumstances(date, eclipseCircumstances);
+        double separation = eclipseCircumstances[0];
+        double penumbra = eclipseCircumstances[1];
+        double umbra = eclipseCircumstances[2];
+        double sunRadius = (penumbra + umbra) / 2.0;
+        double moonRadius = (penumbra - umbra) / 2.0;
+
+        // The Moon moves east relative to the Sun, and east is on the left when looking at the Sun
+        float moonX = (float) (-eclipseCircumstances[4] / sunRadius);
+        float moonY = (float) (eclipseCircumstances[5] / sunRadius);
+        float coverage = (float) Math.clamp((penumbra - separation) / (penumbra + umbra), 0.0, 1.0);
+        float totality = 0.0f;
+        if (umbra < 0.0) {
+            double edge = -umbra;
+            totality = (float) (1.0 - Math.clamp((separation - edge * 0.85) / (edge * 0.3), 0.0, 1.0));
+        }
+        float altitude = (float) Math.toDegrees(Math.asin(Math.clamp(eclipseCircumstances[3], -1.0, 1.0)));
+        eclipseGroundView.draw((float) surfaceWidth / surfaceHeight, altitude, moonX, moonY, (float) (moonRadius / sunRadius), coverage, totality);
+    }
+
+    // Hide every marker
+    private void clearMarkers() {
+        float[] markers = markerBuffers[markerWriteIndex];
+        java.util.Arrays.fill(markers, 0.0f);
+        markers[MARKER_COUNT * 4] = -1.0f;
+        markerSnapshot = markers;
+        markerWriteIndex = 1 - markerWriteIndex;
     }
 
     // Place every body, the major moons and the small bodies at the simulated date
@@ -765,6 +925,19 @@ public class Renderer implements GLSurfaceView.Renderer {
 
     // Place the camera at the origin and build the view and projection matrices for this frame
     private void updateCamera() {
+        // While an eclipse is replayed from space the camera looks from halfway between the observer's site and the Sun,
+        // so the site stays in view while the Moon's shadow falls on the sunlit side of Earth
+        if (eclipse != null && !isTransitioning) {
+            double lookX = eclipseSite[0] + eclipseAxisDirection[0];
+            double lookY = eclipseSite[1] + eclipseAxisDirection[1];
+            double lookZ = eclipseSite[2] + eclipseAxisDirection[2];
+            double length = Math.sqrt(lookX * lookX + lookY * lookY + lookZ * lookZ);
+            if (length > 0.0) {
+                cameraAzimuth = (float) Math.atan2(lookX, lookZ);
+                cameraElevation = clampElevation((float) Math.asin(lookY / length));
+            }
+        }
+
         // Calculate camera target based on current focus, interpolating during transitions
         double focusRadius = getFocusRadius(cameraTarget);
         double[] endPos = bodyPositions[cameraTarget];
@@ -891,6 +1064,21 @@ public class Renderer implements GLSurfaceView.Renderer {
         } else if (body == SolarSystemData.EARTH) {
             // Draw the Earth with specular, normal maps, and lighting, honoring the layer toggles
             float cloudRotationDegrees = (float) (((julianDate - SolarSystemData.J2000) * cloudDriftDegreesPerDay) % 360.0);
+            if (eclipse != null) {
+                // The Moon's shadow: axis point and direction in world space, Earth's center relative to the camera
+                for (int i = 0; i < 3; i++) {
+                    shadowPointFloat[i] = (float) eclipseAxisPoint[i];
+                    shadowDirectionFloat[i] = (float) eclipseAxisDirection[i];
+                    shadowCenterFloat[i] = relativePosition[i];
+                }
+                shadowParamsFloat[0] = (float) eclipseElements[4];
+                shadowParamsFloat[1] = (float) eclipseElements[5];
+                shadowParamsFloat[2] = (float) eclipse.getTanF1();
+                shadowParamsFloat[3] = (float) eclipse.getTanF2();
+                sphere.setEarthShadow(shadowPointFloat, shadowDirectionFloat, shadowParamsFloat, shadowCenterFloat, radius);
+            } else {
+                sphere.setEarthShadow(null, null, null, null, 0.0f);
+            }
             sphere.drawEarth(bodyTextures[body], earthNightTexture, cloudTexture, earthSpecularTexture, earthNormalTexture,
                     cloudRotationDegrees, layerClouds ? cloudAlpha : 0.0f, mvpMatrix, tempMatrix,
                     lightDirection, lightColor, layerAtmosphere ? 1.0f : 0.0f, layerCityLights ? 1.0f : 0.0f);
@@ -1016,6 +1204,21 @@ public class Renderer implements GLSurfaceView.Renderer {
             int target = targetOfSlot(slot);
             if (target == cameraTarget) continue;
 
+            if (slot == MARKER_SITE) {
+                // The eclipse observer's site shows on the side of Earth that faces the camera
+                if (eclipse != null) {
+                    double[] earthPosition = bodyPositions[SolarSystemData.EARTH];
+                    double towardCamera = (cameraEyePosition[0] - earthPosition[0]) * eclipseSite[0]
+                            + (cameraEyePosition[1] - earthPosition[1]) * eclipseSite[1]
+                            + (cameraEyePosition[2] - earthPosition[2]) * eclipseSite[2];
+                    double earthRadius = SolarSystemData.radiusUnits(SolarSystemData.EARTH);
+                    if (towardCamera > earthRadius) {
+                        writeMarker(markers, slot, earthPosition[0] + eclipseSite[0] * earthRadius,
+                                earthPosition[1] + eclipseSite[1] * earthRadius, earthPosition[2] + eclipseSite[2] * earthRadius, 0.0, projectionScale);
+                    }
+                }
+                continue;
+            }
             if (target == NO_BODY) {
                 // The belt and comet labels only show in the Solar System view
                 if (cameraTarget != SolarSystemData.SOLAR_SYSTEM) continue;
@@ -1083,6 +1286,13 @@ public class Renderer implements GLSurfaceView.Renderer {
 
     // Cycle camera target through all celestial bodies: Sun → Mercury → Venus → Earth → Moon → Mars → Jupiter → Saturn → Uranus → Neptune → Solar System → Sun
     public synchronized void cycleCameraTarget(boolean swipeLeft) {
+        // While an eclipse is replayed a swipe switches the eclipse
+        if (eclipse != null) {
+            if (eclipseSwipeListener != null) {
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> eclipseSwipeListener.onEclipseSwipe(swipeLeft));
+            }
+            return;
+        }
         if (!isTransitioning) {
             // From a major moon the cycle continues from its planet
             int current = cameraTarget >= SolarSystemData.MOON_FIRST

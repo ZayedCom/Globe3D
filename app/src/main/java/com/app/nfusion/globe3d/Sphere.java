@@ -68,6 +68,17 @@ public class Sphere {
     private int earthModelMatrixUniformHandler; // Shader uniform location for Earth model matrix
     private int earthAtmosphereUniformHandler; // Shader uniform location for the Earth rim glow strength
     private int earthNightLightsUniformHandler; // Shader uniform location for the city lights strength
+    private int earthShadowOnHandler; // Shader uniform location for the shadow switch
+    private int earthShadowPointHandler; // Shader uniform location for the shadow axis point
+    private int earthShadowDirHandler; // Shader uniform location for the shadow axis direction
+    private int earthShadowParamsHandler; // Shader uniform location for the shadow cone parameters
+    private int earthCenterHandler; // Shader uniform location for Earth's center
+    private int earthRadiusHandler; // Shader uniform location for Earth's radius
+    private float[] shadowPoint; // Point where the Moon's shadow axis crosses the fundamental plane, or null when there is no shadow
+    private float[] shadowDirection; // Direction of the shadow axis towards the Sun
+    private float[] shadowParams; // Penumbra radius, umbra radius, tan f1 and tan f2
+    private float[] shadowCenter; // Earth's center relative to the camera
+    private float shadowRadius; // Earth's radius in render units
 
     // Private instance variables - Shader uniforms - Sun
     private int sunTextureUniformHandler; // Shader uniform location for Sun texture
@@ -178,7 +189,14 @@ public class Sphere {
                         "uniform sampler2D uSpecularTexture;" +                                         // Uniform sampler for specular map
                         "uniform sampler2D uNormalTexture;" +
                         "uniform float uAtmosphere;" +
-                        "uniform float uNightLights;" +                                           // Uniform sampler for normal map
+                        "uniform float uNightLights;" +
+                        "uniform float uShadowOn;" +                                                  // 1 while the Moon's shadow is drawn
+                        "uniform vec3 uShadowPoint;" +                                                 // Point where the shadow axis crosses the fundamental plane, relative to Earth's center
+                        "uniform vec3 uShadowDir;" +                                                   // Direction of the shadow axis towards the Sun
+                        "uniform vec4 uShadowParams;" +                                                // Penumbra radius, umbra radius, tan f1, tan f2 (Earth radii)
+                        "uniform vec3 uEarthCenter;" +                                                 // Earth's center relative to the camera
+                        "uniform float uEarthRadius;" +                                                // Earth's radius in render units
+                                           // Uniform sampler for normal map
                         "uniform float uCloudRotation;" +                                               // Uniform for cloud rotation (degrees)
                         "uniform float uCloudAlpha;" +                                                  // Uniform for cloud transparency
                         "uniform vec3 uLightDirection;" +                                              // Uniform for light direction (from Sun)
@@ -218,7 +236,18 @@ public class Sphere {
                         "  vec3 litColor = baseColor * (ambient + litNdotL * uLightColor);" +           // Apply ambient + diffuse lighting
                         "  litColor += specular * uLightColor * 0.5;" +
                         "  float rim = pow(1.0 - max(dot(normalize(vNormal), viewDir), 0.0), 3.0);" +
-                        "  litColor += vec3(0.35, 0.62, 1.0) * rim * uAtmosphere * (0.15 + litNdotL);" +                                 // Add specular highlights
+                        "  litColor += vec3(0.35, 0.62, 1.0) * rim * uAtmosphere * (0.15 + litNdotL);" +
+                        "  if (uShadowOn > 0.5) {" +
+                        "    vec3 rel = vPosition - uEarthCenter;" +
+                        "    float zeta = dot(rel, uShadowDir) / uEarthRadius;" +                        // Height above the fundamental plane towards the Sun
+                        "    vec3 fromPoint = rel - uShadowPoint;" +
+                        "    vec3 perp = fromPoint - dot(fromPoint, uShadowDir) * uShadowDir;" +
+                        "    float dist = length(perp) / uEarthRadius;" +                               // Distance to the shadow axis in Earth radii
+                        "    float penumbra = uShadowParams.x - zeta * uShadowParams.z;" +
+                        "    float umbra = max(abs(uShadowParams.y - zeta * uShadowParams.w), 0.012);" +
+                        "    float darkening = 0.55 * pow(clamp(1.0 - dist / penumbra, 0.0, 1.0), 0.9) + 0.4 * (1.0 - smoothstep(umbra * 0.7, umbra * 1.3, dist));" +
+                        "    litColor *= 1.0 - clamp(darkening, 0.0, 0.95) * step(0.0, zeta);" +
+                        "  }" +                                 // Add specular highlights
                         "  vec3 finalColor = mix(litColor, cloudColor, clamp(blendFactor, 0.0, 1.0));" + // Blend with clouds
                         "  gl_FragColor = vec4(finalColor, earthColor.a);" +                            // Output final color
                         "}";
@@ -374,6 +403,12 @@ public class Sphere {
         earthModelMatrixUniformHandler = GLES32.glGetUniformLocation(programEarth, "uModelMatrix");
         earthAtmosphereUniformHandler = GLES32.glGetUniformLocation(programEarth, "uAtmosphere");
         earthNightLightsUniformHandler = GLES32.glGetUniformLocation(programEarth, "uNightLights");
+        earthShadowOnHandler = GLES32.glGetUniformLocation(programEarth, "uShadowOn");
+        earthShadowPointHandler = GLES32.glGetUniformLocation(programEarth, "uShadowPoint");
+        earthShadowDirHandler = GLES32.glGetUniformLocation(programEarth, "uShadowDir");
+        earthShadowParamsHandler = GLES32.glGetUniformLocation(programEarth, "uShadowParams");
+        earthCenterHandler = GLES32.glGetUniformLocation(programEarth, "uEarthCenter");
+        earthRadiusHandler = GLES32.glGetUniformLocation(programEarth, "uEarthRadius");
         earthTextureUniformHandler = GLES32.glGetUniformLocation(programEarth, "uEarthTexture");
         earthNightTextureUniformHandler = GLES32.glGetUniformLocation(programEarth, "uEarthNightTexture");
         earthCloudTextureUniformHandler = GLES32.glGetUniformLocation(programEarth, "uCloudTexture");
@@ -736,6 +771,15 @@ public class Sphere {
         GLES32.glBindBuffer(GLES32.GL_ELEMENT_ARRAY_BUFFER, 0);
     }
 
+    // Set the Moon's shadow drawn on Earth: the axis point and direction, the cone parameters, Earth's center and radius (render units), or null for no shadow
+    public void setEarthShadow(float[] point, float[] direction, float[] params, float[] center, float radius) {
+        shadowPoint = point;
+        shadowDirection = direction;
+        shadowParams = params;
+        shadowCenter = center;
+        shadowRadius = radius;
+    }
+
     // Draw the Earth using the specified Earth and cloud textures and MVP matrix
     public void drawEarth(int earthTexture, int earthNightTexture, int cloudTexture, int specularTexture, int normalTexture, float cloudRotation, float cloudAlpha, float[] mvpMatrix, float[] modelMatrix, float[] lightDirection, float[] lightColor, float atmosphere, float nightLights) {
         GLES32.glUseProgram(programEarth);
@@ -765,6 +809,14 @@ public class Sphere {
         GLES32.glUniform1f(earthCloudAlphaUniformHandler, cloudAlpha);
         GLES32.glUniform1f(earthAtmosphereUniformHandler, atmosphere);
         GLES32.glUniform1f(earthNightLightsUniformHandler, nightLights);
+        GLES32.glUniform1f(earthShadowOnHandler, shadowPoint != null ? 1.0f : 0.0f);
+        if (shadowPoint != null) {
+            GLES32.glUniform3fv(earthShadowPointHandler, 1, shadowPoint, 0);
+            GLES32.glUniform3fv(earthShadowDirHandler, 1, shadowDirection, 0);
+            GLES32.glUniform4fv(earthShadowParamsHandler, 1, shadowParams, 0);
+            GLES32.glUniform3fv(earthCenterHandler, 1, shadowCenter, 0);
+            GLES32.glUniform1f(earthRadiusHandler, shadowRadius);
+        }
         GLES32.glUniform3fv(sunLightDirectionUniformHandler, 1, lightDirection, 0);
         GLES32.glUniform3fv(sunLightColorUniformHandler, 1, lightColor, 0);
         GLES32.glUniformMatrix4fv(matrixHandler, 1, false, mvpMatrix, 0);

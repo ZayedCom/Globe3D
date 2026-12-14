@@ -32,6 +32,8 @@ public class MarkerView extends View {
     private Renderer renderer; // Renderer that publishes the marker data of each frame
     private String[] names; // Display name of every marker slot
     private String cometDetail; // Line under the comet name
+    private String siteName = ""; // Name of the eclipse observer's site
+    private String siteDetail = ""; // Line under the name of the eclipse observer's site
     private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG); // Paint for the ring markers
     private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG); // Paint for the body names
     private final Paint subLabelPaint = new Paint(Paint.ANTI_ALIAS_FLAG); // Paint for the line under a name
@@ -90,6 +92,8 @@ public class MarkerView extends View {
                 names[slot] = getContext().getString(R.string.asteroid_belt);
             } else if (slot == Renderer.MARKER_COMET) {
                 names[slot] = getContext().getString(R.string.comet);
+            } else if (slot == Renderer.MARKER_SITE) {
+                names[slot] = "";
             } else if (slot >= Renderer.MARKER_MOON_FIRST) {
                 names[slot] = renderer.getBodyName(SolarSystemData.MOON_FIRST + slot - Renderer.MARKER_MOON_FIRST);
             } else {
@@ -98,6 +102,12 @@ public class MarkerView extends View {
         }
         cometDetail = getContext().getString(R.string.comet_tails);
         invalidate();
+    }
+
+    // Set the name and the line under it of the eclipse observer's site marker
+    public void setSiteLabel(String name, String detail) {
+        siteName = name;
+        siteDetail = detail;
     }
 
     // Draw the ring and name of every visible marker, then schedule the next frame
@@ -147,9 +157,10 @@ public class MarkerView extends View {
 
             float labelY = nameOnly && slot == Renderer.MARKER_BELT ? y
                     : y + edge + LABEL_GAP_DP * density + labelPaint.getTextSize();
-            canvas.drawText(names[slot], x, labelY, labelPaint);
-            if (slot == Renderer.MARKER_COMET) {
-                canvas.drawText(cometDetail, x, labelY + subLabelPaint.getTextSize() + 2.0f * density, subLabelPaint);
+            canvas.drawText(slot == Renderer.MARKER_SITE ? siteName : names[slot], x, labelY, labelPaint);
+            String detail = slot == Renderer.MARKER_COMET ? cometDetail : slot == Renderer.MARKER_SITE ? siteDetail : null;
+            if (detail != null) {
+                canvas.drawText(detail, x, labelY + subLabelPaint.getTextSize() + 2.0f * density, subLabelPaint);
             }
         }
         postInvalidateOnAnimation();

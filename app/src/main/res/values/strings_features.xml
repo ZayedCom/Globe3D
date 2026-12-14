@@ -66,6 +66,11 @@
     <string name="from_space">From space</string>
     <string name="from_ground">From Spain</string>
     <string name="totality_over">Totality over %1$s</string>
+    <string name="from_place">From %1$s</string>
+    <string name="eclipse_type_date">%1$s · %2$s</string>
+    <string name="path_of_totality">path of totality</string>
+    <string name="eclipse_local_time">%1$s %2$s</string>
+    <string name="eclipse_replay_button">Replay</string>
 
     <!-- AR -->
     <string name="ar_view">AR View</string>

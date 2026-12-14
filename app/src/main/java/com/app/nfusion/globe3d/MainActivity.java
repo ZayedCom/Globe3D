@@ -100,6 +100,23 @@ public class MainActivity extends ComponentActivity {
     private TextView tvSliderToday; // Label of the start of the date slider
     private Slider skySlider; // Slider that sets the simulated date
     private LinearLayout planetCard; // Card with the quick facts of a tapped body
+    private LinearLayout eclipsePanel; // Panel with the controls of the eclipse replay
+    private TextView tvEclipseTitle; // Title of the eclipse panel
+    private TextView tvEclipseTime; // Local time at the observer in the eclipse panel
+    private TextView segmentEclipseSpace; // Segment that shows the eclipse from space
+    private TextView segmentEclipseGround; // Segment that shows the eclipse from the ground
+    private Slider eclipseSlider; // Scrubber of the eclipse replay
+    private ContactTicksView contactTicks; // Labels of the contacts under the scrubber
+    private ImageButton btnEclipsePlay; // Play and pause button of the eclipse replay
+    private List<EclipseData> eclipses = new ArrayList<>(); // Eclipses bundled with the app
+    private boolean eclipseActive = false; // Whether the eclipse replay is open
+    private boolean eclipseSliderTouched = false; // Whether the user is dragging the eclipse scrubber
+    private int eclipseIndex = 0; // Index of the eclipse being replayed
+    private double eclipseStartHours; // Start of the replay in hours UT on the eclipse day
+    private double eclipseEndHours; // End of the replay in hours UT on the eclipse day
+    private double savedJulianDate; // Simulated date to restore when the replay ends
+    private double savedTimeRate; // Rate to restore when the replay ends
+    private boolean savedPaused; // Pause state to restore when the replay ends
     private LinearLayout timePanel; // Panel with the clock and the time controls
     private TextView tvTime; // UTC time of the simulated date
     private TextView tvTimeStatus; // Date and speed of the simulation
@@ -162,6 +179,7 @@ public class MainActivity extends ComponentActivity {
             renderer = (Renderer) glSurfaceView.getRenderer();
             if (renderer != null) {
                 applyLayerPreferences();
+                renderer.setEclipseSwipeListener(this::cycleEclipse);
                 renderer.setLoadingCallback(() -> {
                     // Hide loading screen with fade animation
                     if (loadingScreen != null) {
@@ -209,6 +227,7 @@ public class MainActivity extends ComponentActivity {
         skySlider = findViewById(R.id.slider_sky);
         planetCard = findViewById(R.id.planet_card);
         timePanel = findViewById(R.id.time_panel);
+        eclipsePanel = findViewById(R.id.eclipse_panel);
         moonsPanel = findViewById(R.id.moons_panel);
         moonChips = findViewById(R.id.moon_chips);
         ((TextView) findViewById(R.id.tv_moons_hint)).setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_touch, 0, 0, 0);
@@ -232,6 +251,7 @@ public class MainActivity extends ComponentActivity {
         // Set up the date panel of the Solar System view, the time controls and the planet card
         setupSkyPanel();
         setupTimePanel();
+        setupEclipsePanel();
         setupPlanetCard();
         glSurfaceView.setBodyTapListener(this::onBodyTapped);
 
@@ -319,9 +339,19 @@ public class MainActivity extends ComponentActivity {
             }
         });
 
+        // Eclipse menu item click listener
+        menuItems.get(2).setOnClickListener(v -> {
+            collapseMenu();
+            if (eclipseActive) {
+                stopEclipse();
+            } else {
+                startEclipse();
+            }
+        });
+
         // Remaining feature items collapse the menu when tapped
         for (int i = 0; i < menuItems.size(); i++) {
-            if (i > 1) {
+            if (i > 2) {
                 menuItems.get(i).setOnClickListener(v -> collapseMenu());
             }
         }
@@ -387,6 +417,181 @@ public class MainActivity extends ComponentActivity {
             renderer.setJulianDate(SolarSystemData.julianDateFromMillis(System.currentTimeMillis()));
             setTimeRate(1.0);
         });
+    }
+
+    // Set up the view choice, the scrubber and the replay and play buttons of the eclipse replay
+    private void setupEclipsePanel() {
+        tvEclipseTitle = findViewById(R.id.tv_eclipse_title);
+        tvEclipseTime = findViewById(R.id.tv_eclipse_time);
+        segmentEclipseSpace = findViewById(R.id.seg_eclipse_space);
+        segmentEclipseGround = findViewById(R.id.seg_eclipse_ground);
+        eclipseSlider = findViewById(R.id.slider_eclipse);
+        contactTicks = findViewById(R.id.contact_ticks);
+        btnEclipsePlay = findViewById(R.id.btn_eclipse_play);
+        ImageButton replay = findViewById(R.id.btn_eclipse_replay);
+        replay.setImageTintList(getColorStateList(R.color.tint_on_selected));
+        btnEclipsePlay.setImageTintList(getColorStateList(R.color.tint_on_selected));
+
+        segmentEclipseSpace.setOnClickListener(v -> renderer.setEclipse(eclipses.get(eclipseIndex), false));
+        segmentEclipseGround.setOnClickListener(v -> renderer.setEclipse(eclipses.get(eclipseIndex), true));
+        replay.setOnClickListener(v -> replayEclipse());
+        btnEclipsePlay.setOnClickListener(v -> {
+            if (eclipseIsAtEnd()) {
+                replayEclipse();
+            } else {
+                renderer.setPaused(!renderer.isPaused());
+            }
+        });
+
+        // Scrubbing pauses the replay and sets the simulated time
+        eclipseSlider.addOnChangeListener((slider, value, fromUser) -> {
+            if (fromUser && eclipseActive) {
+                renderer.setPaused(true);
+                double hours = eclipseStartHours + (eclipseEndHours - eclipseStartHours) * value / 1000.0;
+                renderer.setJulianDate(eclipses.get(eclipseIndex).julianDateOfHours(hours));
+            }
+        });
+        eclipseSlider.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
+            @Override
+            public void onStartTrackingTouch(@NonNull Slider slider) {
+                eclipseSliderTouched = true;
+            }
+
+            @Override
+            public void onStopTrackingTouch(@NonNull Slider slider) {
+                eclipseSliderTouched = false;
+            }
+        });
+    }
+
+    // Open the eclipse replay with the first bundled eclipse, the simulated time is restored when it ends
+    private void startEclipse() {
+        if (renderer == null) return;
+        if (eclipses.isEmpty()) {
+            eclipses = EclipseData.loadAll(this);
+            if (eclipses.isEmpty()) return;
+        }
+        closePanels();
+        hideSwipeHint(); // The hint would overlap the bottom panel
+        savedJulianDate = renderer.getJulianDate();
+        savedTimeRate = renderer.getTimeRate();
+        savedPaused = renderer.isPaused();
+        eclipseActive = true;
+        eclipseIndex = 0;
+        eclipsePanel.setVisibility(View.VISIBLE);
+        configureEclipse(eclipseIndex);
+    }
+
+    // Close the eclipse replay and put the simulated time back
+    private void stopEclipse() {
+        if (!eclipseActive) return;
+        eclipseActive = false;
+        eclipsePanel.setVisibility(View.GONE);
+        renderer.setEclipse(null, false);
+        renderer.setJulianDate(savedJulianDate);
+        renderer.setTimeRate(savedTimeRate);
+        renderer.setPaused(savedPaused);
+        ((MarkerView) findViewById(R.id.marker_view)).setSiteLabel("", "");
+    }
+
+    // Show another eclipse when the user swipes while the replay is open
+    private void cycleEclipse(boolean forward) {
+        if (!eclipseActive) return;
+        eclipseIndex = (eclipseIndex + (forward ? 1 : eclipses.size() - 1)) % eclipses.size();
+        configureEclipse(eclipseIndex);
+    }
+
+    // Set up the replay of an eclipse: the range of the scrubber, the contact labels and the texts
+    private void configureEclipse(int index) {
+        EclipseData data = eclipses.get(index);
+        double first = data.getFirstContact();
+        double fourth = data.getFourthContact();
+        if (first == 0.0 || fourth == 0.0) {
+            first = data.getMaximum() - 1.5;
+            fourth = data.getMaximum() + 1.5;
+        }
+        double padding = (fourth - first) * 0.12;
+        eclipseStartHours = first - padding;
+        eclipseEndHours = fourth + padding;
+
+        // Labels C1 to C4 at the positions of the contacts
+        double[] contacts = {data.getFirstContact(), data.getSecondContact(), data.getThirdContact(), data.getFourthContact()};
+        List<Float> fractions = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        for (int i = 0; i < contacts.length; i++) {
+            if (contacts[i] != 0.0) {
+                fractions.add((float) ((contacts[i] - eclipseStartHours) / (eclipseEndHours - eclipseStartHours)));
+                labels.add("C" + (i + 1));
+            }
+        }
+        float[] fractionArray = new float[fractions.size()];
+        for (int i = 0; i < fractionArray.length; i++) {
+            fractionArray[i] = fractions.get(i);
+        }
+        contactTicks.setTicks(fractionArray, labels.toArray(new String[0]));
+
+        tvEclipseTitle.setText(getString(R.string.totality_over, data.observerName));
+        segmentEclipseGround.setText(getString(R.string.from_place, data.observerName));
+        ((MarkerView) findViewById(R.id.marker_view)).setSiteLabel(data.observerName, getString(R.string.path_of_totality));
+        renderer.setEclipse(data, false);
+        replayEclipse();
+    }
+
+    // Restart the replay from the beginning, taking about 30 seconds to play
+    private void replayEclipse() {
+        EclipseData data = eclipses.get(eclipseIndex);
+        renderer.setJulianDate(data.julianDateOfHours(eclipseStartHours));
+        renderer.setTimeRate((eclipseEndHours - eclipseStartHours) * 3600.0 / 30.0);
+        renderer.setPaused(false);
+    }
+
+    // Whether the replay has reached its end
+    private boolean eclipseIsAtEnd() {
+        return eclipses.get(eclipseIndex).hoursOfJulianDate(renderer.getJulianDate()) >= eclipseEndHours - 0.0001;
+    }
+
+    // Keep the scrubber, the local time and the selected controls of the eclipse panel in sync
+    private void updateEclipseUi() {
+        if (!eclipseActive) return;
+        EclipseData data = eclipses.get(eclipseIndex);
+        double hours = data.hoursOfJulianDate(renderer.getJulianDate());
+
+        // The replay stops at its end
+        if (hours >= eclipseEndHours) {
+            renderer.setPaused(true);
+            renderer.setJulianDate(data.julianDateOfHours(eclipseEndHours));
+            hours = eclipseEndHours;
+        }
+        if (!eclipseSliderTouched) {
+            eclipseSlider.setValue(Math.clamp(Math.round((hours - eclipseStartHours) / (eclipseEndHours - eclipseStartHours) * 1000.0), 0, 1000));
+        }
+
+        // Local time at the observer
+        long localMillis = SolarSystemData.millisFromJulianDate(data.julianDateOfHours(hours)) + data.timeZoneOffsetHours * 3600000L;
+        tvEclipseTime.setText(getString(R.string.eclipse_local_time, utcTimeFormat.format(new Date(localMillis)), data.timeZoneName));
+
+        boolean paused = renderer.isPaused();
+        btnEclipsePlay.setSelected(!paused);
+        btnEclipsePlay.setImageResource(paused ? R.drawable.ic_play : R.drawable.ic_pause);
+        segmentEclipseSpace.setSelected(!renderer.isEclipseGround());
+        segmentEclipseGround.setSelected(renderer.isEclipseGround());
+    }
+
+    // Get the type and date of the eclipse being replayed as text such as Total solar eclipse · 12 Aug 2026
+    private String getEclipseSubtitle() {
+        EclipseData data = eclipses.get(eclipseIndex);
+        String dateText = data.date;
+        try {
+            SimpleDateFormat parser = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+            parser.setTimeZone(TimeZone.getTimeZone("UTC"));
+            Date parsed = parser.parse(data.date);
+            if (parsed != null) {
+                dateText = utcDateFormat.format(parsed);
+            }
+        } catch (java.text.ParseException e) {
+            android.util.Log.w("Globe3D.MainActivity", "Could not parse the eclipse date " + data.date, e);
+        }
+        return getString(R.string.eclipse_type_date, data.type, dateText);
     }
 
     // Set the rate of the simulation clock and make sure it is running
@@ -576,7 +781,7 @@ public class MainActivity extends ComponentActivity {
 
     // Handle a tap on a body: leave the moons view when its planet is tapped, otherwise show the card once the camera arrives
     private void onBodyTapped(int body) {
-        if (body >= SolarSystemData.MOON_FIRST) return; // Tapping a moon only flies to it
+        if (body >= SolarSystemData.MOON_FIRST || eclipseActive) return; // Tapping a moon only flies to it, the eclipse replay has no card
         if (renderer.getMoonsViewPlanet() != Renderer.NO_BODY && body == renderer.getMoonsViewPlanet()) {
             glSurfaceView.queueEvent(() -> renderer.setMoonsView(Renderer.NO_BODY));
             return;
@@ -626,7 +831,9 @@ public class MainActivity extends ComponentActivity {
     private void updateSubtitle() {
         int target = renderer.getCameraTarget();
         String subtitle = null;
-        if (target == SolarSystemData.SOLAR_SYSTEM) {
+        if (eclipseActive) {
+            subtitle = getEclipseSubtitle();
+        } else if (target == SolarSystemData.SOLAR_SYSTEM) {
             subtitle = getString(R.string.positions_on_date,
                     dateFormat.format(new Date(SolarSystemData.millisFromJulianDate(renderer.getJulianDate()))));
         } else if (renderer.getMoonsViewPlanet() != Renderer.NO_BODY) {
@@ -690,6 +897,7 @@ public class MainActivity extends ComponentActivity {
         timePanel.setVisibility(View.GONE);
         planetCard.setVisibility(View.GONE);
         cardPendingBody = Renderer.NO_BODY;
+        stopEclipse(); // Only one feature panel is open at a time
     }
 
     // Set up the planet card: its buttons and the swipe down gesture that dismisses it
@@ -839,7 +1047,7 @@ public class MainActivity extends ComponentActivity {
                 if (menuExpanded) {
                     collapseMenu();
                 } else if (infoDialog.getVisibility() == View.VISIBLE
-                        || isFeaturePanelOpen()
+                        || isFeaturePanelOpen() || eclipseActive
                         || planetCard.getVisibility() == View.VISIBLE) {
                     closePanels();
                 } else {
@@ -885,6 +1093,7 @@ public class MainActivity extends ComponentActivity {
         View card = findViewById(R.id.planet_card);
         View moons = findViewById(R.id.moons_panel);
         View time = findViewById(R.id.time_panel);
+        View eclipsePanelView = findViewById(R.id.eclipse_panel);
         View performanceText = findViewById(R.id.tv_performance_info);
         View menuButton = findViewById(R.id.btn_menu);
         View menuItemsContainer = findViewById(R.id.menu_container);
@@ -899,6 +1108,7 @@ public class MainActivity extends ComponentActivity {
         final int[] cardBase = marginsOf(card);
         final int[] moonsBase = marginsOf(moons);
         final int[] timeBase = marginsOf(time);
+        final int[] eclipseBase = marginsOf(eclipsePanelView);
         final int[] performanceTextBase = marginsOf(performanceText);
         final int[] menuButtonBase = marginsOf(menuButton);
         final int[] menuItemsBase = marginsOf(menuItemsContainer);
@@ -932,6 +1142,8 @@ public class MainActivity extends ComponentActivity {
                     moonsBase[2] + endInset, moonsBase[3] + bars.bottom);
             applyMargins(time, timeBase[0] + startInset, timeBase[1],
                     timeBase[2] + endInset, timeBase[3] + bars.bottom);
+            applyMargins(eclipsePanelView, eclipseBase[0] + startInset, eclipseBase[1],
+                    eclipseBase[2] + endInset, eclipseBase[3] + bars.bottom);
             applyMargins(performanceText, performanceTextBase[0] + startInset, performanceTextBase[1],
                     performanceTextBase[2], performanceTextBase[3]);
             applyMargins(menuButton, menuButtonBase[0], menuButtonBase[1] + bars.top,
@@ -971,7 +1183,7 @@ public class MainActivity extends ComponentActivity {
         @Override
         public void run() {
             if (renderer != null) {
-                String name = renderer.getCameraTargetName();
+                String name = eclipseActive ? getString(R.string.eclipse_replay) : renderer.getCameraTargetName();
                 if (!name.contentEquals(tvPlanetName.getText())) {
                     tvPlanetName.setText(name);
                 }
@@ -979,6 +1191,7 @@ public class MainActivity extends ComponentActivity {
                 updateMoonsUi();
                 updateSubtitle();
                 updateTimeUi();
+                updateEclipseUi();
                 updatePlanetCard();
             }
             handler.postDelayed(this, 100); // Update every 100ms
