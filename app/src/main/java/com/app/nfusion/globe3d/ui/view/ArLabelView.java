@@ -1,6 +1,6 @@
 package com.app.nfusion.globe3d.ui.view;
 
-import com.app.nfusion.globe3d.render.ar.ArRenderer;
+import com.app.nfusion.globe3d.render.ArRenderer;
 
 import android.content.Context;
 import android.graphics.Canvas;

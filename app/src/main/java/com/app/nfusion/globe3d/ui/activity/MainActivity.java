@@ -1,4 +1,4 @@
-package com.app.nfusion.globe3d.ui;
+package com.app.nfusion.globe3d.ui.activity;
 
 import com.app.nfusion.globe3d.R;
 import com.app.nfusion.globe3d.data.EclipseData;
