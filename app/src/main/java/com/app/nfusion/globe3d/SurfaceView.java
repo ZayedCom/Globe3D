@@ -43,7 +43,7 @@ public class SurfaceView extends GLSurfaceView {
     private boolean multiTouchInGesture = false; // Whether a second finger touched during the current gesture
 
     // Private instance variables - Camera
-    private float orbitAzimuth = (float) Math.PI; // Current camera horizontal rotation angle
+    private float orbitAzimuth; // Current camera horizontal rotation angle (starts at the renderer's initial angle)
     private float orbitElevation = 0.0f; // Current camera vertical tilt angle
 
     // Interface for swipe events
@@ -92,6 +92,7 @@ public class SurfaceView extends GLSurfaceView {
     // Initialize the renderer and gesture detectors
     private void init(Context context) {
         renderer = new com.app.nfusion.globe3d.Renderer(context);
+        orbitAzimuth = renderer.getCameraAzimuth();
         setEGLContextClientVersion(3);
         // Prefer a 24-bit depth buffer (falls back to 16-bit) to avoid z-fighting over the 0.1..1000 depth range
         setEGLConfigChooser(new DepthConfigChooser());

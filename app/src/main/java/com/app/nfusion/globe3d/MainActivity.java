@@ -123,6 +123,9 @@ public class MainActivity extends ComponentActivity {
                                     if (particleView != null) {
                                         particleView.stopAnimation();
                                     }
+                                    // Start drawing the body markers and names
+                                    MarkerView markerView = findViewById(R.id.marker_view);
+                                    markerView.setRenderer(renderer);
                                     // Show UI elements after loading completes
                                     if (tvPlanetName != null) {
                                         tvPlanetName.setVisibility(View.VISIBLE);
