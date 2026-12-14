@@ -28,6 +28,9 @@ public class Renderer implements GLSurfaceView.Renderer {
     private static final float zoomOutPullLimit = 0.75f; // Accumulated pinch-out at Neptune's farthest zoom that opens the Solar System view
     private static final float maxScale = 5.0f; // Maximum allowed zoom level
 
+    // Static constants - Picking
+    public static final int NO_BODY = -1; // Result of a pick that did not hit any body
+
     // Static constants - Timing
     private static final float MAX_FRAME_DELTA_SECONDS = 0.1f; // Largest time step simulated in a single frame
 
@@ -89,6 +92,9 @@ public class Renderer implements GLSurfaceView.Renderer {
     private float farPlane = 1000.0f; // Far clipping plane distance of the current frame
     private int surfaceWidth = 1; // Width of the surface in pixels
     private int surfaceHeight = 1; // Height of the surface in pixels
+    private float targetScreenX; // Screen x of the focused body in pixels
+    private float targetScreenY; // Screen y of the focused body in pixels
+    private float targetScreenRadius; // Apparent radius of the focused body in pixels
 
     // Private instance variables - State
     private volatile boolean isPaused = false; // Whether the simulation clock is paused
@@ -174,6 +180,47 @@ public class Renderer implements GLSurfaceView.Renderer {
 
     public int getCameraTarget() {
         return cameraTarget;
+    }
+
+    // Whether the camera is currently flying between targets
+    public boolean isTransitioning() {
+        return isTransitioning;
+    }
+
+    // Find the body under a screen position, using at least the given touch radius in pixels (call on the GL thread)
+    public int pickBody(float x, float y, float minRadiusPx) {
+        float[] markers = markerSnapshot;
+        int best = NO_BODY;
+        float bestDistance = Float.MAX_VALUE;
+        for (int body = 0; body < SolarSystemData.BODY_COUNT; body++) {
+            float bodyX;
+            float bodyY;
+            float bodyRadius;
+            if (body == cameraTarget) {
+                bodyX = targetScreenX;
+                bodyY = targetScreenY;
+                bodyRadius = targetScreenRadius;
+            } else if (markers[body * 4 + 3] != 0.0f) {
+                bodyX = markers[body * 4];
+                bodyY = markers[body * 4 + 1];
+                bodyRadius = markers[body * 4 + 2];
+            } else {
+                continue;
+            }
+            float distance = (float) Math.hypot(x - bodyX, y - bodyY);
+            if (distance <= Math.max(minRadiusPx, bodyRadius) && distance < bestDistance) {
+                best = body;
+                bestDistance = distance;
+            }
+        }
+        return best;
+    }
+
+    // Fly the camera to a body with the same transition and blur as swiping
+    public synchronized void flyTo(int target) {
+        if (isTransitioning || target == cameraTarget) return;
+        zoomScale = 1.0f;
+        startTransition(target);
     }
 
     // Get the camera vertical tilt angle
@@ -673,6 +720,9 @@ public class Renderer implements GLSurfaceView.Renderer {
         float targetDepth = clipPosition[3];
         float targetRadius = cameraTarget == SolarSystemData.SOLAR_SYSTEM ? 0.0f
                 : (float) SolarSystemData.radiusUnits(cameraTarget) * projectionScale / targetDepth;
+        targetScreenX = targetX;
+        targetScreenY = targetY;
+        targetScreenRadius = targetRadius;
 
         for (int body = 0; body < SolarSystemData.BODY_COUNT; body++) {
             int base = body * 4;
@@ -737,30 +787,35 @@ public class Renderer implements GLSurfaceView.Renderer {
     // Cycle camera target through all celestial bodies: Sun → Mercury → Venus → Earth → Moon → Mars → Jupiter → Saturn → Uranus → Neptune → Solar System → Sun
     public synchronized void cycleCameraTarget(boolean swipeLeft) {
         if (!isTransitioning) {
-            // Store the current camera target position as the start of transition
-            System.arraycopy(bodyPositions[cameraTarget], 0, transitionStartPos, 0, 3);
-            transitionStartRadius = SolarSystemData.radiusUnits(cameraTarget);
-
-            isTransitioning = true;
-            int previousTarget = cameraTarget;
             if (swipeLeft) {
                 // Swipe left: forward through all planets
-                cameraTarget = (cameraTarget + 1) % SolarSystemData.TARGET_COUNT;
+                startTransition((cameraTarget + 1) % SolarSystemData.TARGET_COUNT);
             } else {
                 // Swipe right: backward through all planets
-                cameraTarget = (cameraTarget + SolarSystemData.TARGET_COUNT - 1) % SolarSystemData.TARGET_COUNT;
+                startTransition((cameraTarget + SolarSystemData.TARGET_COUNT - 1) % SolarSystemData.TARGET_COUNT);
             }
-
-            // The Solar System view looks down at the orbits, every other view looks from the side
-            if (cameraTarget == SolarSystemData.SOLAR_SYSTEM) {
-                cameraElevation = solarSystemElevation;
-                zoomScale = 1.0f;
-            } else if (previousTarget == SolarSystemData.SOLAR_SYSTEM) {
-                cameraElevation = 0.0f;
-                zoomScale = 1.0f;
-            }
-            transitionProgress = 0.0f;
         }
+    }
+
+    // Start flying the camera from the current target to a new one
+    private void startTransition(int newTarget) {
+        // Store the current camera target position as the start of transition
+        System.arraycopy(bodyPositions[cameraTarget], 0, transitionStartPos, 0, 3);
+        transitionStartRadius = SolarSystemData.radiusUnits(cameraTarget);
+
+        isTransitioning = true;
+        int previousTarget = cameraTarget;
+        cameraTarget = newTarget;
+
+        // The Solar System view looks down at the orbits, every other view looks from the side
+        if (cameraTarget == SolarSystemData.SOLAR_SYSTEM) {
+            cameraElevation = solarSystemElevation;
+            zoomScale = 1.0f;
+        } else if (previousTarget == SolarSystemData.SOLAR_SYSTEM) {
+            cameraElevation = 0.0f;
+            zoomScale = 1.0f;
+        }
+        transitionProgress = 0.0f;
     }
 
     // Update transition progress and motion blur intensity during camera movement

@@ -24,11 +24,13 @@ public class SurfaceView extends GLSurfaceView {
     private static final float SWIPE_THRESHOLD = 100; // Minimum distance in pixels to register a swipe
     private static final float SWIPE_VELOCITY_THRESHOLD = 100; // Minimum velocity to register a swipe
     private static final float TAP_THRESHOLD = 20; // Maximum movement in pixels to register as a tap (not a drag)
+    private static final float TAP_MIN_RADIUS_DP = 24.0f; // Minimum touch radius around a body in density-independent pixels
 
     // Private instance variables - Core components
     private com.app.nfusion.globe3d.Renderer renderer; // OpenGL renderer managing the 3D scene
     private SwipeListener swipeListener; // Listener for swipe events to hide hint
     private TapListener tapListener; // Listener for taps on the 3D view to collapse the menu
+    private BodyTapListener bodyTapListener; // Listener for taps on a body to show its card
 
     // Private instance variables - Gesture detectors
     private ScaleGestureDetector scaleGestureDetector; // Detects pinch-to-zoom gestures
@@ -56,6 +58,11 @@ public class SurfaceView extends GLSurfaceView {
         void onTapDetected();
     }
 
+    // Interface for taps on a body
+    public interface BodyTapListener {
+        void onBodyTapped(int body);
+    }
+
     public Renderer getRenderer() {
         return renderer;
     }
@@ -68,6 +75,11 @@ public class SurfaceView extends GLSurfaceView {
     // Set tap listener
     public void setTapListener(TapListener listener) {
         this.tapListener = listener;
+    }
+
+    // Set body tap listener
+    public void setBodyTapListener(BodyTapListener listener) {
+        this.bodyTapListener = listener;
     }
 
     // Initialize SurfaceView with default context
@@ -158,9 +170,24 @@ public class SurfaceView extends GLSurfaceView {
                 float totalMovementY = e.getY(0) - initialTouchY;
                 float totalMovement = (float) Math.sqrt(totalMovementX * totalMovementX + totalMovementY * totalMovementY);
 
-                // If movement is minimal and no swipe was detected, treat as a tap to toggle pause
+                // If movement is minimal and no swipe was detected, treat as a tap: a body is flown to, empty space toggles pause
                 if (totalMovement < TAP_THRESHOLD && !swipeHandled && !multiTouchInGesture) {
-                    queueEvent(() -> renderer.togglePause());
+                    final float tapX = e.getX(0);
+                    final float tapY = e.getY(0);
+                    final float minRadius = TAP_MIN_RADIUS_DP * getResources().getDisplayMetrics().density;
+                    queueEvent(() -> {
+                        int body = renderer.pickBody(tapX, tapY, minRadius);
+                        if (body == com.app.nfusion.globe3d.Renderer.NO_BODY) {
+                            renderer.togglePause();
+                        } else {
+                            renderer.flyTo(body);
+                            post(() -> {
+                                if (bodyTapListener != null) {
+                                    bodyTapListener.onBodyTapped(body);
+                                }
+                            });
+                        }
+                    });
 
                     // Notify listener that the view was tapped (to collapse the menu)
                     if (tapListener != null) {

@@ -2,6 +2,7 @@ package com.app.nfusion.globe3d;
 
 import android.annotation.SuppressLint;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -14,6 +15,7 @@ import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -31,7 +33,9 @@ import android.os.Debug;
 import androidx.activity.ComponentActivity;
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
+import androidx.appcompat.content.res.AppCompatResources;
 import androidx.appcompat.widget.TooltipCompat;
+import androidx.core.widget.TextViewCompat;
 import androidx.core.graphics.Insets;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.slider.Slider;
@@ -83,6 +87,9 @@ public class MainActivity extends ComponentActivity {
     private TextView tvSkyOffset; // Days from today in the date panel
     private TextView tvSliderToday; // Label of the start of the date slider
     private Slider skySlider; // Slider that sets the simulated date
+    private LinearLayout planetCard; // Card with the quick facts of a tapped body
+    private int cardPendingBody = Renderer.NO_BODY; // Body whose card is shown once the camera arrives
+    private int cardBody = Renderer.NO_BODY; // Body whose card is currently shown
     private final DateFormat dateFormat = new SimpleDateFormat("d MMM yyyy", Locale.getDefault()); // Format of the dates shown in the UI
     private FrameLayout infoDialog; // Overlay dialog showing planet information
     private LinearLayout infoContentContainer; // Container for info dialog content
@@ -172,6 +179,7 @@ public class MainActivity extends ComponentActivity {
         tvSkyOffset = findViewById(R.id.tv_sky_offset);
         tvSliderToday = findViewById(R.id.tv_slider_today);
         skySlider = findViewById(R.id.slider_sky);
+        planetCard = findViewById(R.id.planet_card);
         MaterialSwitch switchPerformance = findViewById(R.id.switch_performance); // Layer toggle that shows or hides the performance info
         infoDialog = findViewById(R.id.info_dialog);
         infoContentContainer = findViewById(R.id.info_content_container);
@@ -190,8 +198,10 @@ public class MainActivity extends ComponentActivity {
         // Update planet name periodically
         handler.post(updatePlanetNameRunnable);
 
-        // Set up the date panel of the Solar System view
+        // Set up the date panel of the Solar System view and the planet card
         setupSkyPanel();
+        setupPlanetCard();
+        glSurfaceView.setBodyTapListener(body -> cardPendingBody = body);
 
         // Set up the icon menu and collapse it when the 3D view is tapped
         setupMenu();
@@ -342,6 +352,81 @@ public class MainActivity extends ComponentActivity {
     private void closePanels() {
         infoDialog.setVisibility(View.GONE);
         layersPanel.setVisibility(View.GONE);
+        planetCard.setVisibility(View.GONE);
+        cardPendingBody = Renderer.NO_BODY;
+    }
+
+    // Set up the planet card: its buttons and the swipe down gesture that dismisses it
+    @SuppressLint("ClickableViewAccessibility") // The card only reacts to the dismiss drag, its buttons handle clicks
+    private void setupPlanetCard() {
+        TextView detailsButton = findViewById(R.id.btn_card_details);
+        TextView moonsButton = findViewById(R.id.btn_card_moons);
+        detailsButton.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_planet_info, 0, 0, 0);
+        moonsButton.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_fly_to, 0, 0, 0);
+        TextViewCompat.setCompoundDrawableTintList(moonsButton, ColorStateList.valueOf(0xFF000000)); // Black icon on the white button
+
+        // All details opens the full dialog
+        detailsButton.setOnClickListener(v -> {
+            closePanels();
+            updatePlanetInfo();
+            infoDialog.setVisibility(View.VISIBLE);
+        });
+
+        // Swiping the card down dismisses it
+        final float[] downY = new float[1];
+        planetCard.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                downY[0] = event.getRawY();
+            } else if (action == MotionEvent.ACTION_MOVE) {
+                v.setTranslationY(Math.max(0.0f, event.getRawY() - downY[0]));
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                if (v.getTranslationY() > v.getHeight() / 3.0f) {
+                    v.animate().translationY(v.getHeight()).alpha(0.0f).setDuration(150)
+                            .withEndAction(() -> planetCard.setVisibility(View.GONE)).start();
+                } else {
+                    v.animate().translationY(0.0f).setDuration(150).start();
+                }
+            } else {
+                return false;
+            }
+            return true;
+        });
+    }
+
+    // Show the card of a body with its quick facts sliding up from the bottom
+    private void showPlanetCard(int target) {
+        closePanels();
+        hideSwipeHint(); // The hint would overlap the bottom card
+        PlanetData data = getPlanetData(target);
+        ((TextView) findViewById(R.id.tv_card_name)).setText(renderer.getBodyName(target));
+
+        // Quick facts section with four rows
+        LinearLayout factsLayout = findViewById(R.id.card_facts_layout);
+        factsLayout.removeAllViews();
+        Drawable boxBackground = Objects.requireNonNull(AppCompatResources.getDrawable(this, R.drawable.bg_info_box));
+        addSectionBox(getString(R.string.quick_facts), factsLayout, boxBackground);
+        addInfoRow(getString(R.string.label_diameter), data.diameter, factsLayout, boxBackground);
+        addInfoRow(getString(R.string.label_mass), data.mass, factsLayout, boxBackground);
+        addInfoRow(getString(R.string.label_rotation_period), data.rotationPeriod, factsLayout, boxBackground);
+        addInfoRow(getString(R.string.label_number_of_moons), data.numberOfMoons, factsLayout, boxBackground);
+
+        cardBody = target;
+        planetCard.setAlpha(0.0f);
+        planetCard.setTranslationY(MENU_SLIDE_DP * 8 * getResources().getDisplayMetrics().density);
+        planetCard.setVisibility(View.VISIBLE);
+        planetCard.animate().alpha(1.0f).translationY(0.0f).setDuration(250).start();
+    }
+
+    // Show the card once the camera arrives at a tapped body and hide it when the camera leaves
+    private void updatePlanetCard() {
+        int target = renderer.getCameraTarget();
+        if (cardPendingBody != Renderer.NO_BODY && target == cardPendingBody && !renderer.isTransitioning()) {
+            int body = cardPendingBody;
+            showPlanetCard(body);
+        } else if (planetCard.getVisibility() == View.VISIBLE && (renderer.isTransitioning() || target != cardBody)) {
+            planetCard.setVisibility(View.GONE);
+        }
     }
 
     // Expand the menu with a staggered fade and slide down of each item
@@ -408,7 +493,8 @@ public class MainActivity extends ComponentActivity {
                 if (menuExpanded) {
                     collapseMenu();
                 } else if (infoDialog.getVisibility() == View.VISIBLE
-                        || layersPanel.getVisibility() == View.VISIBLE) {
+                        || layersPanel.getVisibility() == View.VISIBLE
+                        || planetCard.getVisibility() == View.VISIBLE) {
                     closePanels();
                 } else {
                     // Nothing is open, so hand the back event to the default handling
@@ -450,6 +536,7 @@ public class MainActivity extends ComponentActivity {
         View infoButton = findViewById(R.id.btn_info);
         View layers = findViewById(R.id.layers_panel);
         View sky = findViewById(R.id.sky_panel);
+        View card = findViewById(R.id.planet_card);
         View performanceText = findViewById(R.id.tv_performance_info);
         View menuButton = findViewById(R.id.btn_menu);
         View menuItemsContainer = findViewById(R.id.menu_container);
@@ -461,6 +548,7 @@ public class MainActivity extends ComponentActivity {
         final int[] infoButtonBase = marginsOf(infoButton);
         final int[] layersBase = marginsOf(layers);
         final int[] skyBase = marginsOf(sky);
+        final int[] cardBase = marginsOf(card);
         final int[] performanceTextBase = marginsOf(performanceText);
         final int[] menuButtonBase = marginsOf(menuButton);
         final int[] menuItemsBase = marginsOf(menuItemsContainer);
@@ -488,6 +576,8 @@ public class MainActivity extends ComponentActivity {
                     layersBase[2] + endInset, layersBase[3] + bars.bottom);
             applyMargins(sky, skyBase[0] + startInset, skyBase[1],
                     skyBase[2] + endInset, skyBase[3] + bars.bottom);
+            applyMargins(card, cardBase[0] + startInset, cardBase[1],
+                    cardBase[2] + endInset, cardBase[3] + bars.bottom);
             applyMargins(performanceText, performanceTextBase[0] + startInset, performanceTextBase[1],
                     performanceTextBase[2], performanceTextBase[3]);
             applyMargins(menuButton, menuButtonBase[0], menuButtonBase[1] + bars.top,
@@ -532,6 +622,7 @@ public class MainActivity extends ComponentActivity {
                     tvPlanetName.setText(name);
                 }
                 updateSkyUi();
+                updatePlanetCard();
             }
             handler.postDelayed(this, 100); // Update every 100ms
         }
@@ -563,15 +654,9 @@ public class MainActivity extends ComponentActivity {
         }
     };
 
-    // Update planet information dialog with data for currently focused celestial body
-    private void updatePlanetInfo() {
-        if (renderer == null) return;
-
-        // Get planet data based on current camera target
-        PlanetData data;
-        int target = renderer.getCameraTarget();
-        boolean isMoon = (target == 4);
-        data = switch (target) {
+    // Get the planet data of a camera target (the Solar System view shows the Sun)
+    private PlanetData getPlanetData(int target) {
+        return switch (target) {
             case 0, 10 -> PlanetData.getSun(this);
             case 1 -> PlanetData.getMercury(this);
             case 2 -> PlanetData.getVenus(this);
@@ -583,6 +668,16 @@ public class MainActivity extends ComponentActivity {
             case 9 -> PlanetData.getNeptune(this);
             default -> PlanetData.getEarth(this);
         };
+    }
+
+    // Update planet information dialog with data for currently focused celestial body
+    private void updatePlanetInfo() {
+        if (renderer == null) return;
+
+        // Get planet data based on current camera target
+        int target = renderer.getCameraTarget();
+        boolean isMoon = (target == 4);
+        PlanetData data = getPlanetData(target);
 
         // Update title text
         TextView infoTitle = findViewById(R.id.info_title);
