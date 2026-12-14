@@ -175,6 +175,7 @@ public class MainActivity extends ComponentActivity {
     private TextView tvEclipseYear; // Year of the eclipse being replayed
     private TextView tvEclipseYearDetail; // Countries of the total eclipses of that year
     private Slider eclipseYearSlider; // Slider that moves through the years
+    private Boolean lastPaused = null; // Pause state at the last check, null before the first check
     private boolean eclipseActive = false; // Whether the eclipse replay is open
     private boolean eclipseSliderTouched = false; // Whether the user is dragging the eclipse scrubber
     private int eclipseIndex = 0; // Index of the eclipse being replayed
@@ -1652,6 +1653,26 @@ public class MainActivity extends ComponentActivity {
         }
     }
 
+    // Show the pause or play symbol in the middle for a moment whenever the simulation pauses or plays
+    private void updatePauseFlash() {
+        boolean paused = renderer.isPaused();
+        if (lastPaused != null && lastPaused != paused) {
+            ImageView flash = findViewById(R.id.play_pause_flash);
+            flash.setImageResource(paused ? R.drawable.ic_pause : R.drawable.ic_play);
+            flash.setImageTintList(ColorStateList.valueOf(0xFFFFFFFF));
+            flash.animate().cancel();
+            flash.setAlpha(0.0f);
+            flash.setScaleX(0.7f);
+            flash.setScaleY(0.7f);
+            flash.setVisibility(View.VISIBLE);
+            flash.animate().alpha(1.0f).scaleX(1.0f).scaleY(1.0f).setStartDelay(0).setDuration(120)
+                    .withEndAction(() -> flash.animate().alpha(0.0f).scaleX(1.15f).scaleY(1.15f).setStartDelay(350).setDuration(250)
+                            .withEndAction(() -> flash.setVisibility(View.GONE)).start())
+                    .start();
+        }
+        lastPaused = paused;
+    }
+
     // Runnable for updating planet name display periodically
     private final Runnable updatePlanetNameRunnable = new Runnable() {
         @Override
@@ -1661,6 +1682,7 @@ public class MainActivity extends ComponentActivity {
                 if (!name.contentEquals(tvPlanetName.getText())) {
                     tvPlanetName.setText(name);
                 }
+                updatePauseFlash();
                 updateSkyUi();
                 updateMoonsUi();
                 updateSubtitle();

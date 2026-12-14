@@ -25,6 +25,12 @@ public class SurfaceView extends GLSurfaceView {
     private static final float SWIPE_VELOCITY_THRESHOLD = 100; // Minimum velocity to register a swipe
     private static final float TAP_THRESHOLD = 20; // Maximum movement in pixels to register as a tap (not a drag)
     private static final float TAP_MIN_RADIUS_DP = 24.0f; // Minimum touch radius around a body in density-independent pixels
+    private static final float BODY_TOUCH_MARGIN_DP = 32.0f; // How far outside the focused body a touch still counts as turning it, in density-independent pixels
+    private static final float SPIN_VELOCITY_DEADZONE = 700.0f; // Fling speed in pixels per second below which a release does not keep the body spinning
+    private static final float SPIN_GAIN = 0.25f; // Share of the fling speed, in drag terms, that the spin keeps
+    private static final float MAX_SPIN_SPEED = 6.0f; // Fastest spin in radians per second
+    private static final float SPIN_FRICTION_SECONDS = 0.8f; // Time in which the spin slows to about a third
+    private static final float SPIN_STOP_SPEED = 0.05f; // Spin speed in radians per second under which the spin ends
 
     // Private instance variables - Core components
     private com.app.nfusion.globe3d.render.Renderer renderer; // OpenGL renderer managing the 3D scene
@@ -42,6 +48,13 @@ public class SurfaceView extends GLSurfaceView {
     private float initialTouchY; // Y coordinate of initial touch down for tap detection
     private boolean isDragging = false; // Whether user is currently dragging to rotate camera
     private boolean multiTouchInGesture = false; // Whether a second finger touched during the current gesture
+    private boolean touchStartedOnBody = false; // Whether the current gesture started on the focused body, so it turns the body instead of switching it
+
+    // Private instance variables - Spin after a fling
+    private float spinAzimuthSpeed = 0.0f; // Horizontal spin speed in radians per second
+    private float spinElevationSpeed = 0.0f; // Vertical spin speed in radians per second
+    private long spinLastNanos = 0L; // Time of the last spin step
+    private final Runnable spinRunnable = this::stepSpin; // Steps the spin once per frame while it lasts
 
     // Private instance variables - Camera
     private float orbitAzimuth; // Current camera horizontal rotation angle (starts at the renderer's initial angle)
@@ -115,6 +128,7 @@ public class SurfaceView extends GLSurfaceView {
         boolean swipeHandled = swipeGestureDetector.onTouchEvent(e);
 
         if (pointerCount > 1 || scaleGestureDetector.isInProgress()) {
+            stopSpin();
             isDragging = false;
             multiTouchInGesture = true; // A pinch must never be treated as a tap when the last finger lifts
             return true;
@@ -123,11 +137,14 @@ public class SurfaceView extends GLSurfaceView {
         switch (action) {
             case MotionEvent.ACTION_DOWN:
                 multiTouchInGesture = false;
+                stopSpin(); // A touch catches a spinning body
                 // The renderer may have changed the angles itself (for example in the Solar System view)
                 orbitAzimuth = renderer.getCameraAzimuth();
                 orbitElevation = renderer.getCameraElevation();
                 initialTouchX = e.getX(0);
                 initialTouchY = e.getY(0);
+                touchStartedOnBody = renderer.isOnFocusedBody(initialTouchX, initialTouchY,
+                        BODY_TOUCH_MARGIN_DP * getResources().getDisplayMetrics().density);
                 lastTouchX = initialTouchX;
                 lastTouchY = initialTouchY;
                 isDragging = true;
@@ -286,16 +303,16 @@ public class SurfaceView extends GLSurfaceView {
                 return false;
             }
 
-            // Check if touch started AND ended on empty space (not on any celestial body)
-            // This ensures we only switch when swiping outside objects, not when panning on them
-            if (isTouchOnBody(e1.getX(), e1.getY()) || isTouchOnBody(e2.getX(), e2.getY())) {
-                return false;
+            // A fling that started on the focused body turns it and keeps it spinning, it never switches bodies
+            if (touchStartedOnBody) {
+                startSpin(velocityX, velocityY);
+                return true;
             }
 
             float diffX = e2.getX() - e1.getX();
             float diffY = e2.getY() - e1.getY();
 
-            // Detect horizontal swipe gestures
+            // Detect horizontal swipe gestures on empty space
             if (Math.abs(diffX) > Math.abs(diffY)) {
                 if (Math.abs(diffX) > SWIPE_THRESHOLD && Math.abs(velocityX) > SWIPE_VELOCITY_THRESHOLD) {
                     // Swipe left (positive diffX) cycles forward: Earth ΓåÆ Sun ΓåÆ Moon ΓåÆ Earth
@@ -310,28 +327,63 @@ public class SurfaceView extends GLSurfaceView {
                     return true;
                 }
             }
-            return false;
+            // Any other fling on empty space turns the view like a fling on the body
+            startSpin(velocityX, velocityY);
+            return true;
         }
     }
 
-    // Check if touch event occurred on a celestial body (not on empty space)
-    private boolean isTouchOnBody(float touchX, float touchY) {
-        // Get screen center
-        float centerX = getWidth() / 2.0f;
-        float centerY = getHeight() / 2.0f;
+    // Keep the view turning after a fling, a slow release or a fine adjustment does not spin it
+    private void startSpin(float velocityX, float velocityY) {
+        float horizontal = Math.signum(velocityX) * Math.max(0.0f, Math.abs(velocityX) - SPIN_VELOCITY_DEADZONE);
+        float vertical = Math.signum(velocityY) * Math.max(0.0f, Math.abs(velocityY) - SPIN_VELOCITY_DEADZONE);
+        spinAzimuthSpeed = Math.clamp(-horizontal * ORBIT_TOUCH_SCALE * SPIN_GAIN, -MAX_SPIN_SPEED, MAX_SPIN_SPEED);
+        spinElevationSpeed = Math.clamp(vertical * ORBIT_TOUCH_SCALE * SPIN_GAIN, -MAX_SPIN_SPEED, MAX_SPIN_SPEED);
+        if (Math.abs(spinAzimuthSpeed) < SPIN_STOP_SPEED && Math.abs(spinElevationSpeed) < SPIN_STOP_SPEED) {
+            stopSpin();
+            return;
+        }
+        spinLastNanos = System.nanoTime();
+        removeCallbacks(spinRunnable);
+        postOnAnimation(spinRunnable);
+    }
 
-        // Calculate distance from center
-        float dx = touchX - centerX;
-        float dy = touchY - centerY;
-        float distance = (float) Math.sqrt(dx * dx + dy * dy);
+    // End the spin
+    private void stopSpin() {
+        spinAzimuthSpeed = 0.0f;
+        spinElevationSpeed = 0.0f;
+        removeCallbacks(spinRunnable);
+    }
 
-        // Approximate sphere radius in screen space (adjust based on zoom and screen size)
-        // Use a larger radius to be more conservative - we want to ensure we're definitely outside
-        // Accounts for Earth, Sun, and Moon at different zoom levels
-        float approximateRadius = Math.min(getWidth(), getHeight()) * 0.35f;
+    // Turn the view a little further and slow the spin down, once per frame
+    private void stepSpin() {
+        long now = System.nanoTime();
+        float seconds = Math.min((now - spinLastNanos) / 1.0e9f, 0.05f);
+        spinLastNanos = now;
 
-        // Touch is on empty space if it's far from center
-        return !(distance > approximateRadius);
+        // The spin ends when the camera flies to another body
+        if (renderer.isTransitioning()) {
+            stopSpin();
+            return;
+        }
+        float slowdown = (float) Math.exp(-seconds / SPIN_FRICTION_SECONDS);
+        spinAzimuthSpeed *= slowdown;
+        spinElevationSpeed *= slowdown;
+        orbitAzimuth = wrapAngle(orbitAzimuth + spinAzimuthSpeed * seconds);
+        float elevation = orbitElevation + spinElevationSpeed * seconds;
+        orbitElevation = clampElevation(elevation);
+        if (orbitElevation != elevation) {
+            spinElevationSpeed = 0.0f; // The view stops against the top or bottom
+        }
+        final float newAzimuth = orbitAzimuth;
+        final float newElevation = orbitElevation;
+        queueEvent(() -> renderer.setCameraAngles(newAzimuth, newElevation));
+
+        if (Math.abs(spinAzimuthSpeed) < SPIN_STOP_SPEED && Math.abs(spinElevationSpeed) < SPIN_STOP_SPEED) {
+            stopSpin();
+        } else {
+            postOnAnimation(spinRunnable);
+        }
     }
 
     // Normalize angle to range [-PI, PI]

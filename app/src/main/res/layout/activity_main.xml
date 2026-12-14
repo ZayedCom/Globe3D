@@ -67,6 +67,20 @@
 
     </LinearLayout>
 
+    <!-- Play Or Pause Symbol, Shown Briefly In The Middle When The Simulation Pauses Or Plays -->
+    <ImageView
+        android:id="@+id/play_pause_flash"
+        android:layout_width="96dp"
+        android:layout_height="96dp"
+        android:layout_centerInParent="true"
+        android:background="@drawable/bg_flash_circle"
+        android:contentDescription="@string/time_play_pause"
+        android:elevation="8dp"
+        android:importantForAccessibility="no"
+        android:padding="28dp"
+        android:scaleType="fitCenter"
+        android:visibility="gone" />
+
     <!-- Info Button (Top Left) -->
     <ImageButton
         android:id="@+id/btn_info"

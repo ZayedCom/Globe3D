@@ -132,6 +132,9 @@ public class Renderer implements GLSurfaceView.Renderer {
     private volatile int moonsViewPlanet = NO_BODY; // Planet whose moons are framed, or NO_BODY
     private volatile int highlightedTarget = NO_BODY; // Moon that was just tapped and is being flown to
     private float zoomScale = 1.0f; // Current zoom level multiplier
+    private volatile float targetScreenX; // Screen x of the focused body in pixels
+    private volatile float targetScreenY; // Screen y of the focused body in pixels
+    private volatile float targetScreenRadius; // Apparent radius of the focused body in pixels, 0 in the Solar System view
     private float zoomOutPull = 1.0f; // Accumulated pinch-out past the farthest zoom of Neptune
     private float nearPlane = 0.1f; // Near clipping plane distance of the current frame
     private float farPlane = 1000.0f; // Far clipping plane distance of the current frame
@@ -305,7 +308,17 @@ public class Renderer implements GLSurfaceView.Renderer {
         return cameraTarget;
     }
 
-    // Get the camera vertical tilt angle
+    // Whether a screen point is on the focused body or within a margin of it, drags there turn the view instead of switching bodies
+    public boolean isOnFocusedBody(float x, float y, float margin) {
+        // The Solar System view has no body in the middle of the screen, a drag there always turns the view
+        if (cameraTarget == SolarSystemData.SOLAR_SYSTEM) return true;
+        float dx = x - targetScreenX;
+        float dy = y - targetScreenY;
+        float reach = targetScreenRadius + margin;
+        return dx * dx + dy * dy <= reach * reach;
+    }
+
+    // Get the vertical tilt angle of the camera
     public float getCameraElevation() {
         return cameraElevation;
     }
@@ -1311,6 +1324,9 @@ public class Renderer implements GLSurfaceView.Renderer {
         float targetDepth = clipPosition[3];
         float targetRadius = cameraTarget == SolarSystemData.SOLAR_SYSTEM ? 0.0f
                 : (float) SolarSystemData.radiusUnits(cameraTarget) * projectionScale / targetDepth;
+        targetScreenX = targetX;
+        targetScreenY = targetY;
+        targetScreenRadius = targetRadius;
 
         for (int slot = 0; slot < MARKER_COUNT; slot++) {
             markers[slot * 4 + 3] = 0.0f;
