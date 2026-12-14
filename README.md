@@ -55,7 +55,7 @@ This project is licensed under the MIT License - see the LICENSE.md file for det
 
 Zaid K. Al Qassar
 
-APP NFUSION 2025
+APP NFUSION 2026
 
 # Download
 [![Download from Google Play](badge.png)](https://play.google.com/store/apps/details?id=com.app.nfusion.globe3d)
