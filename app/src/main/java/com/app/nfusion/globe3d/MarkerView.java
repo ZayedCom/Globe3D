@@ -7,30 +7,37 @@ import android.graphics.Paint;
 import android.graphics.RadialGradient;
 import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.util.AttributeSet;
 import android.util.TypedValue;
 import android.view.View;
 
 import androidx.annotation.NonNull;
+import androidx.core.content.ContextCompat;
 
-// Overlay that draws a hollow ring and the name over every body that is too small to see in real scale
+// Overlay that draws a hollow ring and the name over every body that is too small to see
 public class MarkerView extends View {
 
     // Static constants
     private static final float RING_DIAMETER_DP = 8.0f; // Diameter of the ring marker
     private static final float RING_STROKE_DP = 1.5f; // Stroke width of the ring marker
     private static final float LABEL_SIZE_SP = 13.0f; // Text size of the body names
+    private static final float SUB_LABEL_SIZE_SP = 12.0f; // Text size of the line under a name
     private static final float LABEL_GAP_DP = 6.0f; // Gap between the ring or body edge and the name
+    private static final float TAP_RING_DIAMETER_DP = 44.0f; // Diameter of the ring around a tapped moon
     private static final float MAX_BODY_SCREEN_FRACTION = 0.4f; // Bodies larger than this fraction of the screen get no label
     private static final float SUN_GLOW_RADIUS_DP = 28.0f; // Radius of the Sun glow
 
     // Private instance variables
     private Renderer renderer; // Renderer that publishes the marker data of each frame
-    private String[] names; // Display name of every body
+    private String[] names; // Display name of every marker slot
+    private String cometDetail; // Line under the comet name
     private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG); // Paint for the ring markers
     private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG); // Paint for the body names
+    private final Paint subLabelPaint = new Paint(Paint.ANTI_ALIAS_FLAG); // Paint for the line under a name
     private final float density; // Screen density used to convert dp to pixels
     private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG); // Paint for the glow that stands in for a Sun too small to see
+    private final Drawable tapRing; // Ring drawn around a tapped moon
 
     // Initialize MarkerView with default context
     public MarkerView(Context context) {
@@ -55,32 +62,57 @@ public class MarkerView extends View {
                 TypedValue.COMPLEX_UNIT_SP, LABEL_SIZE_SP, getResources().getDisplayMetrics()));
         labelPaint.setShadowLayer(2.0f * density, density, density, Color.BLACK);
 
+        // Smaller, dimmer line under a name
+        subLabelPaint.setColor(0xB3FFFFFF);
+        subLabelPaint.setTextAlign(Paint.Align.CENTER);
+        subLabelPaint.setTextSize(TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_SP, SUB_LABEL_SIZE_SP, getResources().getDisplayMetrics()));
+        subLabelPaint.setShadowLayer(2.0f * density, density, density, Color.BLACK);
+
         // Warm glow in the color of the sunlight, centered on the origin and moved with the canvas
         glowPaint.setShader(new RadialGradient(0.0f, 0.0f, SUN_GLOW_RADIUS_DP * density,
                 new int[]{0xFFFFE9C0, 0x99FFB45A, 0x00FFB45A}, new float[]{0.0f, 0.25f, 1.0f}, Shader.TileMode.CLAMP));
+
+        // Selection ring of a tapped moon
+        tapRing = ContextCompat.getDrawable(context, R.drawable.bg_tap_ring);
+        if (tapRing != null) {
+            int half = Math.round(TAP_RING_DIAMETER_DP * density / 2.0f);
+            tapRing.setBounds(-half, -half, half, half);
+        }
     }
 
     // Set the renderer whose marker data is drawn and start drawing
     public void setRenderer(Renderer renderer) {
         this.renderer = renderer;
-        names = new String[SolarSystemData.BODY_COUNT];
-        for (int body = 0; body < SolarSystemData.BODY_COUNT; body++) {
-            names[body] = renderer.getBodyName(body);
+        names = new String[Renderer.MARKER_COUNT];
+        for (int slot = 0; slot < Renderer.MARKER_COUNT; slot++) {
+            if (slot == Renderer.MARKER_BELT) {
+                names[slot] = getContext().getString(R.string.asteroid_belt);
+            } else if (slot == Renderer.MARKER_COMET) {
+                names[slot] = getContext().getString(R.string.comet);
+            } else if (slot >= Renderer.MARKER_MOON_FIRST) {
+                names[slot] = renderer.getBodyName(SolarSystemData.MOON_FIRST + slot - Renderer.MARKER_MOON_FIRST);
+            } else {
+                names[slot] = renderer.getBodyName(slot);
+            }
         }
+        cometDetail = getContext().getString(R.string.comet_tails);
         invalidate();
     }
 
-    // Draw the ring and name of every visible body, then schedule the next frame
+    // Draw the ring and name of every visible marker, then schedule the next frame
     @Override
     protected void onDraw(@NonNull Canvas canvas) {
         super.onDraw(canvas);
         if (renderer == null) return;
 
         float[] markers = renderer.getMarkers();
+        boolean showLabels = renderer.isLabelsVisible();
+        int highlighted = Math.round(markers[Renderer.MARKER_COUNT * 4]);
         float ringRadius = RING_DIAMETER_DP * density / 2.0f;
         float maxBodyRadius = Math.min(getWidth(), getHeight()) * MAX_BODY_SCREEN_FRACTION;
-        for (int body = 0; body < SolarSystemData.BODY_COUNT; body++) {
-            int base = body * 4;
+        for (int slot = 0; slot < Renderer.MARKER_COUNT; slot++) {
+            int base = slot * 4;
             if (markers[base + 3] == 0.0f) continue;
 
             float x = markers[base];
@@ -88,8 +120,7 @@ public class MarkerView extends View {
             float bodyRadius = markers[base + 2];
             if (x < 0 || x > getWidth() || y < 0 || y > getHeight() || bodyRadius > maxBodyRadius) continue;
 
-            // Bodies smaller than the ring get the ring, larger bodies are visible themselves and only get the name
-            if (body == SolarSystemData.SUN && bodyRadius < ringRadius) {
+            if (slot == SolarSystemData.SUN && bodyRadius < ringRadius) {
                 // A Sun too small to see is drawn as a glow without a name
                 canvas.save();
                 canvas.translate(x, y);
@@ -97,11 +128,29 @@ public class MarkerView extends View {
                 canvas.restore();
                 continue;
             }
-            float edge = Math.max(ringRadius, bodyRadius);
-            if (bodyRadius < ringRadius) {
+
+            // A tapped moon gets a selection ring until the camera arrives
+            if (slot == highlighted && tapRing != null) {
+                canvas.save();
+                canvas.translate(x, y);
+                tapRing.draw(canvas);
+                canvas.restore();
+            }
+
+            // The belt and comet only get a name, small bodies get the ring, larger bodies are visible themselves and only get the name
+            boolean nameOnly = slot == Renderer.MARKER_BELT || slot == Renderer.MARKER_COMET;
+            float edge = nameOnly ? 0.0f : Math.max(ringRadius, bodyRadius);
+            if (!nameOnly && bodyRadius < ringRadius) {
                 canvas.drawCircle(x, y, ringRadius, ringPaint);
             }
-            canvas.drawText(names[body], x, y + edge + LABEL_GAP_DP * density + labelPaint.getTextSize(), labelPaint);
+            if (!showLabels) continue;
+
+            float labelY = nameOnly && slot == Renderer.MARKER_BELT ? y
+                    : y + edge + LABEL_GAP_DP * density + labelPaint.getTextSize();
+            canvas.drawText(names[slot], x, labelY, labelPaint);
+            if (slot == Renderer.MARKER_COMET) {
+                canvas.drawText(cometDetail, x, labelY + subLabelPaint.getTextSize() + 2.0f * density, subLabelPaint);
+            }
         }
         postInvalidateOnAnimation();
     }

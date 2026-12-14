@@ -28,6 +28,12 @@
     <!-- Moons -->
     <string name="major_moons">%1$d major moons</string>
     <string name="tap_moon_hint">Tap a moon to fly to it</string>
+    <string name="major_moon_one">1 major moon</string>
+    <string name="asteroid_belt">Asteroid belt</string>
+    <string name="comet">Comet</string>
+    <string name="comet_tails">ion tail · dust tail</string>
+    <string name="cloud_layer_on">Cloud layer on</string>
+    <string name="atmosphere_glow_on">Atmosphere glow on</string>
 
     <!-- Layers -->
     <string name="layers">Layers</string>

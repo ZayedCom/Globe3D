@@ -16,7 +16,10 @@ public final class SolarSystemData {
     public static final int NEPTUNE = 9; // Index of Neptune
     public static final int BODY_COUNT = 10; // Number of bodies
     public static final int SOLAR_SYSTEM = 10; // Index of the Solar System view, a camera target that is not a body
-    public static final int TARGET_COUNT = 11; // Number of camera targets (all bodies plus the Solar System view)
+    public static final int TARGET_COUNT = 11; // Number of camera targets reached by swiping (all bodies plus the Solar System view)
+    public static final int MOON_FIRST = 11; // Index of the first major moon, moons are camera targets reached by tapping
+    public static final int MOON_COUNT = 7; // Number of major moons: Io, Europa, Ganymede, Callisto, Titan, Phobos, Deimos
+    public static final int ALL_TARGET_COUNT = 18; // Number of camera targets including the major moons
 
     // Static constants - Units and time
     public static final double KM_PER_UNIT = 1000.0; // One render unit is 1000 km
@@ -32,6 +35,23 @@ public final class SolarSystemData {
     public static final double MOON_ORBIT_PERIOD_DAYS = 27.321662; // Sidereal orbital period of the Moon
     public static final double MOON_INCLINATION_DEGREES = 5.145; // Tilt of the Moon's orbit relative to the ecliptic
     public static final double EARTH_TO_BARYCENTER = 0.0121505; // Fraction of the Moon's offset that Earth wobbles around the barycenter
+
+    // Static constants - Major moons (index 0 to 6 is Io, Europa, Ganymede, Callisto, Titan, Phobos, Deimos)
+    public static final int[] MOON_PARENT = {JUPITER, JUPITER, JUPITER, JUPITER, SATURN, MARS, MARS}; // Planet each moon orbits
+    public static final double[] MOON_RADIUS_KM = {1821.6, 1560.8, 2631.2, 2410.3, 2574.7, 11.267, 6.2}; // Mean radius of each moon
+    public static final double[] MOON_DISTANCE_KM = {421800.0, 671100.0, 1070400.0, 1882700.0, 1221870.0, 9376.0, 23463.0}; // Distance of each moon from its planet
+    public static final double[] MOON_PERIOD_DAYS = {1.769138, 3.551181, 7.154553, 16.689018, 15.945421, 0.31891, 1.2624}; // Orbital period of each moon
+    public static final double[] MOON_PHASE_DEGREES = {40.0, 200.0, 300.0, 120.0, 250.0, 60.0, 330.0}; // Starting angle of each moon in its orbit at J2000 (illustrative, the arrangement is not tied to the real date)
+    public static final int[] MOON_TINT = {0xFFFFD27A, 0xFFF2E6D8, 0xFFB9ADA0, 0xFF8A7D72, 0xFFE0A04A, 0xFFB0A599, 0xFF9C9288}; // Color each moon texture is tinted with
+    private static final double[] PLANET_TILT_DEGREES = {0.0, 0.0, 0.0, 0.0, 0.0, 25.19, 3.13, 26.73, 0.0, 0.0}; // Tilt of each planet's equator, which the orbits of its moons follow
+
+    // Static constants - Halley's Comet (bundled orbit)
+    public static final double COMET_PERIHELION_AU = 0.586; // Closest distance to the Sun
+    public static final double COMET_ECCENTRICITY = 0.967; // Eccentricity of the orbit
+    public static final double COMET_INCLINATION_DEGREES = 162.3; // Tilt of the orbit (retrograde)
+    public static final double COMET_NODE_DEGREES = 58.42; // Longitude of the ascending node
+    public static final double COMET_ARGUMENT_DEGREES = 111.33; // Argument of perihelion
+    public static final double COMET_PERIHELION_JULIAN_DATE = 2446470.5; // Julian date of the perihelion on 1986-02-09
 
     // Static constants - Body sizes (km)
     public static final double[] RADIUS_KM = {
@@ -106,7 +126,74 @@ public final class SolarSystemData {
 
     // Get the radius of a body in render units
     public static double radiusUnits(int body) {
+        if (body >= MOON_FIRST) {
+            return MOON_RADIUS_KM[body - MOON_FIRST] / KM_PER_UNIT;
+        }
         return RADIUS_KM[body] / KM_PER_UNIT;
+    }
+
+    // Get the target index of the first major moon of a planet, or -1 when it has none
+    public static int firstMoonOf(int planet) {
+        for (int moon = 0; moon < MOON_COUNT; moon++) {
+            if (MOON_PARENT[moon] == planet) return MOON_FIRST + moon;
+        }
+        return -1;
+    }
+
+    // Get how many major moons a planet has
+    public static int moonCountOf(int planet) {
+        int count = 0;
+        for (int moon = 0; moon < MOON_COUNT; moon++) {
+            if (MOON_PARENT[moon] == planet) count++;
+        }
+        return count;
+    }
+
+    // Get the distance in render units of the farthest major moon of a planet
+    public static double farthestMoonUnits(int planet) {
+        double farthest = 0.0;
+        for (int moon = 0; moon < MOON_COUNT; moon++) {
+            if (MOON_PARENT[moon] == planet) farthest = Math.max(farthest, MOON_DISTANCE_KM[moon] / KM_PER_UNIT);
+        }
+        return farthest;
+    }
+
+    // Get the heliocentric position of a major moon (a target index from MOON_FIRST) at a Julian date in render units
+    public static void moonPosition(int moonTarget, double julianDate, double[] out) {
+        int moon = moonTarget - MOON_FIRST;
+        int parent = MOON_PARENT[moon];
+        position(parent, julianDate, out);
+
+        // Circular orbit in the equator plane of the planet
+        double angle = Math.toRadians(MOON_PHASE_DEGREES[moon] + 360.0 * (julianDate - J2000) / MOON_PERIOD_DAYS[moon]);
+        double distance = MOON_DISTANCE_KM[moon] / KM_PER_UNIT;
+        double tilt = Math.toRadians(PLANET_TILT_DEGREES[parent]);
+        double flatX = distance * Math.cos(angle);
+        double flatZ = -distance * Math.sin(angle);
+        out[0] += flatX * Math.cos(tilt);
+        out[1] += flatX * Math.sin(tilt);
+        out[2] += flatZ;
+    }
+
+    // Get the heliocentric position of Halley's Comet at a Julian date in render units
+    public static void cometPosition(double julianDate, double[] out) {
+        double a = COMET_PERIHELION_AU / (1.0 - COMET_ECCENTRICITY);
+        // Mean motion from Kepler's third law with the Gaussian gravitational constant (radians per day)
+        double meanMotion = 0.01720209895 / (a * Math.sqrt(a));
+        double meanAnomaly = (meanMotion * (julianDate - COMET_PERIHELION_JULIAN_DATE)) % (2.0 * Math.PI);
+        if (meanAnomaly > Math.PI) meanAnomaly -= 2.0 * Math.PI;
+        if (meanAnomaly < -Math.PI) meanAnomaly += 2.0 * Math.PI;
+
+        // Solve Kepler's equation, starting at pi because the orbit is so eccentric
+        double eccentricAnomaly = Math.PI;
+        for (int i = 0; i < 60; i++) {
+            double delta = (meanAnomaly - (eccentricAnomaly - COMET_ECCENTRICITY * Math.sin(eccentricAnomaly)))
+                    / (1.0 - COMET_ECCENTRICITY * Math.cos(eccentricAnomaly));
+            eccentricAnomaly += delta;
+            if (Math.abs(delta) < 1e-10) break;
+        }
+        orbitFromElements(a, COMET_ECCENTRICITY, Math.toRadians(COMET_INCLINATION_DEGREES),
+                Math.toRadians(COMET_ARGUMENT_DEGREES), Math.toRadians(COMET_NODE_DEGREES), eccentricAnomaly, out);
     }
 
     // Convert a Unix time in milliseconds to a Julian date
@@ -182,8 +269,12 @@ public final class SolarSystemData {
         double inclination = Math.toRadians(el[2] + el[8] * centuries);
         double periapsis = el[4] + el[10] * centuries;
         double node = Math.toRadians(el[5] + el[11] * centuries);
-        double argument = Math.toRadians(periapsis) - node;
+        orbitFromElements(a, e, inclination, Math.toRadians(periapsis) - node, node, eccentricAnomaly, out);
+    }
 
+    // Get a heliocentric position in render units from orbit elements (au and radians) and the eccentric anomaly
+    private static void orbitFromElements(double a, double e, double inclination, double argument, double node,
+                                          double eccentricAnomaly, double[] out) {
         // Position in the orbital plane with x pointing from the Sun to perihelion
         double planeX = a * (Math.cos(eccentricAnomaly) - e);
         double planeY = a * Math.sqrt(1.0 - e * e) * Math.sin(eccentricAnomaly);

@@ -65,6 +65,15 @@ public class MainActivity extends ComponentActivity {
     private static final int MENU_ANIM_STAGGER = 20; // Delay between consecutive menu items in milliseconds
     private static final int MENU_SLIDE_DP = 8; // Distance each menu item slides in density-independent pixels
     private static final int SKY_SLIDER_MAX_DAYS = 730; // Range of the date slider in days from today
+    private static final String KEY_LAYER_ORBITS = "layerOrbits"; // Key for the orbits layer
+    private static final String KEY_LAYER_BELT = "layerBelt"; // Key for the asteroid belt layer
+    private static final String KEY_LAYER_COMETS = "layerComets"; // Key for the comets layer
+    private static final String KEY_LAYER_MOONS = "layerMoons"; // Key for the moons layer
+    private static final String KEY_LAYER_LABELS = "layerLabels"; // Key for the labels layer
+    private static final String KEY_LAYER_ATMOSPHERE = "layerAtmosphere"; // Key for Earth's atmosphere glow layer
+    private static final String KEY_LAYER_CLOUDS = "layerClouds"; // Key for Earth's clouds layer
+    private static final String KEY_LAYER_CITY_LIGHTS = "layerCityLights"; // Key for Earth's city lights layer
+    private static final String KEY_VENUS_CLOUDS = "venusClouds"; // Key for showing Venus's cloud layer instead of its surface
 
     // Final instance variables
     private final Handler handler = new Handler(Looper.getMainLooper()); // Updates UI on main thread
@@ -88,6 +97,11 @@ public class MainActivity extends ComponentActivity {
     private TextView tvSliderToday; // Label of the start of the date slider
     private Slider skySlider; // Slider that sets the simulated date
     private LinearLayout planetCard; // Card with the quick facts of a tapped body
+    private LinearLayout moonsPanel; // Panel of the moons view with one chip per moon
+    private LinearLayout moonChips; // Row holding the moon chips
+    private final List<TextView> moonChipViews = new ArrayList<>(); // Chip of each moon of the framed planet
+    private int moonsShownPlanet = Renderer.NO_BODY; // Planet whose moons panel is shown
+    private int layersTarget = Renderer.NO_BODY; // Camera target the layers panel was built for
     private int cardPendingBody = Renderer.NO_BODY; // Body whose card is shown once the camera arrives
     private int cardBody = Renderer.NO_BODY; // Body whose card is currently shown
     private final DateFormat dateFormat = new SimpleDateFormat("d MMM yyyy", Locale.getDefault()); // Format of the dates shown in the UI
@@ -134,6 +148,7 @@ public class MainActivity extends ComponentActivity {
         glSurfaceView.post(() -> {
             renderer = (Renderer) glSurfaceView.getRenderer();
             if (renderer != null) {
+                applyLayerPreferences();
                 renderer.setLoadingCallback(() -> {
                     // Hide loading screen with fade animation
                     if (loadingScreen != null) {
@@ -180,7 +195,9 @@ public class MainActivity extends ComponentActivity {
         tvSliderToday = findViewById(R.id.tv_slider_today);
         skySlider = findViewById(R.id.slider_sky);
         planetCard = findViewById(R.id.planet_card);
-        MaterialSwitch switchPerformance = findViewById(R.id.switch_performance); // Layer toggle that shows or hides the performance info
+        moonsPanel = findViewById(R.id.moons_panel);
+        moonChips = findViewById(R.id.moon_chips);
+        ((TextView) findViewById(R.id.tv_moons_hint)).setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_touch, 0, 0, 0);
         infoDialog = findViewById(R.id.info_dialog);
         infoContentContainer = findViewById(R.id.info_content_container);
         infoContentLayout = findViewById(R.id.info_content_layout);
@@ -201,7 +218,7 @@ public class MainActivity extends ComponentActivity {
         // Set up the date panel of the Solar System view and the planet card
         setupSkyPanel();
         setupPlanetCard();
-        glSurfaceView.setBodyTapListener(body -> cardPendingBody = body);
+        glSurfaceView.setBodyTapListener(this::onBodyTapped);
 
         // Set up the icon menu and collapse it when the 3D view is tapped
         setupMenu();
@@ -219,16 +236,6 @@ public class MainActivity extends ComponentActivity {
                 closePanels();
                 updatePlanetInfo();
                 infoDialog.setVisibility(View.VISIBLE);
-            }
-        });
-
-        // Performance layer toggle listener
-        switchPerformance.setOnCheckedChangeListener((button, checked) -> {
-            performanceInfoVisible = checked;
-            tvPerformanceInfo.setVisibility(performanceInfoVisible ? View.VISIBLE : View.GONE);
-            handler.removeCallbacks(updatePerformanceInfoRunnable); // Never run two update chains at once
-            if (performanceInfoVisible) {
-                handler.post(updatePerformanceInfoRunnable);
             }
         });
 
@@ -280,6 +287,7 @@ public class MainActivity extends ComponentActivity {
             } else {
                 closePanels();
                 hideSwipeHint(); // The hint would overlap the bottom panel
+                rebuildLayersPanel();
                 layersPanel.setVisibility(View.VISIBLE);
             }
         });
@@ -320,25 +328,234 @@ public class MainActivity extends ComponentActivity {
         });
     }
 
+    // Apply the saved layer toggles to the renderer
+    private void applyLayerPreferences() {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        renderer.setLayerOrbits(prefs.getBoolean(KEY_LAYER_ORBITS, true));
+        renderer.setLayerBelt(prefs.getBoolean(KEY_LAYER_BELT, true));
+        renderer.setLayerComets(prefs.getBoolean(KEY_LAYER_COMETS, true));
+        renderer.setLayerMoons(prefs.getBoolean(KEY_LAYER_MOONS, false));
+        renderer.setLayerLabels(prefs.getBoolean(KEY_LAYER_LABELS, true));
+        renderer.setLayerAtmosphere(prefs.getBoolean(KEY_LAYER_ATMOSPHERE, true));
+        renderer.setLayerClouds(prefs.getBoolean(KEY_LAYER_CLOUDS, true));
+        renderer.setLayerCityLights(prefs.getBoolean(KEY_LAYER_CITY_LIGHTS, true));
+        renderer.setVenusCloudsVisible(prefs.getBoolean(KEY_VENUS_CLOUDS, true));
+    }
+
+    // Rebuild the layers panel for the focused body: Earth, Venus and everything else have different toggles
+    private void rebuildLayersPanel() {
+        LinearLayout list = findViewById(R.id.layers_list);
+        list.removeAllViews();
+        int target = renderer.getCameraTarget();
+        layersTarget = target;
+        if (target == SolarSystemData.EARTH) {
+            addLayerSwitch(list, R.string.layer_atmosphere_glow, KEY_LAYER_ATMOSPHERE, true, renderer::setLayerAtmosphere);
+            addLayerSwitch(list, R.string.layer_clouds, KEY_LAYER_CLOUDS, true, renderer::setLayerClouds);
+            addLayerSwitch(list, R.string.layer_city_lights, KEY_LAYER_CITY_LIGHTS, true, renderer::setLayerCityLights);
+        } else if (target == SolarSystemData.VENUS) {
+            addVenusLayers(list);
+        } else {
+            addLayerSwitch(list, R.string.layer_orbits, KEY_LAYER_ORBITS, true, renderer::setLayerOrbits);
+            addLayerSwitch(list, R.string.layer_asteroid_belt, KEY_LAYER_BELT, true, renderer::setLayerBelt);
+            addLayerSwitch(list, R.string.layer_comets, KEY_LAYER_COMETS, true, renderer::setLayerComets);
+            addLayerSwitch(list, R.string.layer_moons, KEY_LAYER_MOONS, false, renderer::setLayerMoons);
+            addLayerSwitch(list, R.string.layer_labels, KEY_LAYER_LABELS, true, renderer::setLayerLabels);
+        }
+
+        // The performance info is toggled here too, it is not saved
+        MaterialSwitch performance = createSwitch(R.string.layer_performance);
+        performance.setChecked(performanceInfoVisible);
+        performance.setOnCheckedChangeListener((button, checked) -> setPerformanceVisible(checked));
+        list.addView(performance);
+    }
+
+    // Create a white styled switch row with a bold label
+    private MaterialSwitch createSwitch(int labelResource) {
+        MaterialSwitch toggle = new MaterialSwitch(this);
+        toggle.setText(labelResource);
+        toggle.setTextColor(0xFFFFFFFF);
+        toggle.setTextSize(16);
+        toggle.setTypeface(null, android.graphics.Typeface.BOLD);
+        toggle.setMinHeight((int) (48 * getResources().getDisplayMetrics().density));
+        toggle.setThumbTintList(getColorStateList(R.color.switch_thumb));
+        toggle.setTrackTintList(getColorStateList(R.color.switch_track));
+        toggle.setTrackDecorationTintList(ColorStateList.valueOf(0x00000000));
+        toggle.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return toggle;
+    }
+
+    // Add a saved layer toggle that applies its value to the renderer
+    private void addLayerSwitch(LinearLayout parent, int labelResource, String key, boolean defaultValue, java.util.function.Consumer<Boolean> apply) {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        MaterialSwitch toggle = createSwitch(labelResource);
+        toggle.setChecked(prefs.getBoolean(key, defaultValue));
+        toggle.setOnCheckedChangeListener((button, checked) -> {
+            prefs.edit().putBoolean(key, checked).apply();
+            apply.accept(checked);
+        });
+        parent.addView(toggle);
+    }
+
+    // Add the Venus layers: a Surface or Atmosphere segmented control and two info rows
+    private void addVenusLayers(LinearLayout parent) {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        float density = getResources().getDisplayMetrics().density;
+
+        LinearLayout segments = new LinearLayout(this);
+        segments.setOrientation(LinearLayout.HORIZONTAL);
+        TextView surface = createSegment(R.string.surface);
+        TextView atmosphere = createSegment(R.string.atmosphere);
+        boolean clouds = prefs.getBoolean(KEY_VENUS_CLOUDS, true);
+        surface.setSelected(!clouds);
+        atmosphere.setSelected(clouds);
+        ((LinearLayout.LayoutParams) surface.getLayoutParams()).setMarginEnd((int) (4 * density));
+        ((LinearLayout.LayoutParams) atmosphere.getLayoutParams()).setMarginStart((int) (4 * density));
+        View.OnClickListener choose = v -> {
+            boolean showClouds = v == atmosphere;
+            surface.setSelected(!showClouds);
+            atmosphere.setSelected(showClouds);
+            prefs.edit().putBoolean(KEY_VENUS_CLOUDS, showClouds).apply();
+            renderer.setVenusCloudsVisible(showClouds);
+        };
+        surface.setOnClickListener(choose);
+        atmosphere.setOnClickListener(choose);
+        segments.addView(surface);
+        segments.addView(atmosphere);
+        parent.addView(segments);
+
+        // Atmospheric composition and surface pressure of Venus
+        PlanetData venus = PlanetData.getVenus(this);
+        Drawable boxBackground = Objects.requireNonNull(AppCompatResources.getDrawable(this, R.drawable.bg_info_box));
+        addInfoRow(getString(R.string.label_atmospheric_composition), venus.atmosphericComposition, parent, boxBackground);
+        addInfoRow(getString(R.string.label_surface_pressure), venus.surfacePressure, parent, boxBackground);
+    }
+
+    // Create one segment of a segmented control: white with black text when selected
+    private TextView createSegment(int labelResource) {
+        TextView segment = new TextView(this);
+        segment.setText(labelResource);
+        segment.setTextSize(16);
+        segment.setTypeface(null, android.graphics.Typeface.BOLD);
+        segment.setGravity(android.view.Gravity.CENTER);
+        segment.setTextColor(getColorStateList(R.color.tint_on_selected));
+        segment.setBackgroundResource(R.drawable.bg_chip_state);
+        segment.setClickable(true);
+        segment.setFocusable(true);
+        segment.setLayoutParams(new LinearLayout.LayoutParams(0, (int) (48 * getResources().getDisplayMetrics().density), 1.0f));
+        return segment;
+    }
+
+    // Show or hide the performance info and start or stop its updates
+    private void setPerformanceVisible(boolean visible) {
+        performanceInfoVisible = visible;
+        tvPerformanceInfo.setVisibility(performanceInfoVisible ? View.VISIBLE : View.GONE);
+        handler.removeCallbacks(updatePerformanceInfoRunnable); // Never run two update chains at once
+        if (performanceInfoVisible) {
+            handler.post(updatePerformanceInfoRunnable);
+        }
+    }
+
+    // Handle a tap on a body: leave the moons view when its planet is tapped, otherwise show the card once the camera arrives
+    private void onBodyTapped(int body) {
+        if (body >= SolarSystemData.MOON_FIRST) return; // Tapping a moon only flies to it
+        if (renderer.getMoonsViewPlanet() != Renderer.NO_BODY && body == renderer.getMoonsViewPlanet()) {
+            glSurfaceView.queueEvent(() -> renderer.setMoonsView(Renderer.NO_BODY));
+            return;
+        }
+        cardPendingBody = body;
+    }
+
+    // Show the moons panel while a planet's moons are framed and keep the selected chip in sync
+    private void updateMoonsUi() {
+        int planet = renderer.getMoonsViewPlanet();
+        if (planet != moonsShownPlanet) {
+            moonsShownPlanet = planet;
+            if (planet != Renderer.NO_BODY) {
+                hideSwipeHint(); // The hint would overlap the bottom panel
+                buildMoonChips(planet);
+            }
+        }
+
+        // The layers panel takes the place of the moons panel while it is open
+        moonsPanel.setVisibility(planet != Renderer.NO_BODY && layersPanel.getVisibility() != View.VISIBLE ? View.VISIBLE : View.GONE);
+        if (planet == Renderer.NO_BODY) return;
+        for (TextView chip : moonChipViews) {
+            chip.setSelected((int) chip.getTag() == renderer.getCameraTarget());
+        }
+    }
+
+    // Build one chip per moon of the planet, tapping a chip flies to that moon
+    private void buildMoonChips(int planet) {
+        moonChips.removeAllViews();
+        moonChipViews.clear();
+        float density = getResources().getDisplayMetrics().density;
+        for (int moon = 0; moon < SolarSystemData.MOON_COUNT; moon++) {
+            if (SolarSystemData.MOON_PARENT[moon] != planet) continue;
+            int target = SolarSystemData.MOON_FIRST + moon;
+            TextView chip = createSegment(PlanetData.MOON_NAME_RESOURCES[moon]);
+            chip.setTextSize(14);
+            chip.setTag(target);
+            chip.setOnClickListener(v -> glSurfaceView.queueEvent(() -> renderer.flyTo(target)));
+            LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) chip.getLayoutParams();
+            params.setMargins((int) (3 * density), 0, (int) (3 * density), 0);
+            moonChips.addView(chip);
+            moonChipViews.add(chip);
+        }
+    }
+
+    // Update the subtitle under the planet name: the date, the moon count or the state of a layer
+    private void updateSubtitle() {
+        int target = renderer.getCameraTarget();
+        String subtitle = null;
+        if (target == SolarSystemData.SOLAR_SYSTEM) {
+            subtitle = getString(R.string.positions_on_date,
+                    dateFormat.format(new Date(SolarSystemData.millisFromJulianDate(renderer.getJulianDate()))));
+        } else if (renderer.getMoonsViewPlanet() != Renderer.NO_BODY) {
+            int count = SolarSystemData.moonCountOf(renderer.getMoonsViewPlanet());
+            subtitle = count == 1 ? getString(R.string.major_moon_one) : getString(R.string.major_moons, count);
+        } else if (layersPanel.getVisibility() == View.VISIBLE) {
+            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+            if (target == SolarSystemData.EARTH && prefs.getBoolean(KEY_LAYER_ATMOSPHERE, true)) {
+                subtitle = getString(R.string.atmosphere_glow_on);
+            } else if (target == SolarSystemData.VENUS && prefs.getBoolean(KEY_VENUS_CLOUDS, true)) {
+                subtitle = getString(R.string.cloud_layer_on);
+            }
+        }
+        if (subtitle == null) {
+            tvPlanetSubtitle.setVisibility(View.GONE);
+        } else {
+            tvPlanetSubtitle.setVisibility(View.VISIBLE);
+            if (!subtitle.contentEquals(tvPlanetSubtitle.getText())) {
+                tvPlanetSubtitle.setText(subtitle);
+            }
+        }
+
+        // The layers panel follows the focused body while it is open
+        if (layersPanel.getVisibility() == View.VISIBLE && layersTarget != target) {
+            rebuildLayersPanel();
+        }
+    }
+
     // Show the Solar System view UI while it is the camera target and keep its date texts in sync
     private void updateSkyUi() {
         boolean sky = renderer.getCameraTarget() == SolarSystemData.SOLAR_SYSTEM;
         if (sky != skyShown) {
             skyShown = sky;
-            skyPanel.setVisibility(sky ? View.VISIBLE : View.GONE);
-            tvPlanetSubtitle.setVisibility(sky ? View.VISIBLE : View.GONE);
             if (sky) {
                 closePanels();
                 hideSwipeHint(); // The hint would overlap the bottom panel
             }
         }
+
+        // The layers panel takes the place of the date panel while it is open
+        skyPanel.setVisibility(sky && layersPanel.getVisibility() != View.VISIBLE ? View.VISIBLE : View.GONE);
         if (!sky) return;
 
         double julianDate = renderer.getJulianDate();
         double todayJulianDate = SolarSystemData.julianDateFromMillis(System.currentTimeMillis());
         long days = Math.round(julianDate - todayJulianDate);
         String date = dateFormat.format(new Date(SolarSystemData.millisFromJulianDate(julianDate)));
-        tvPlanetSubtitle.setText(getString(R.string.positions_on_date, date));
         tvSkyDate.setText(date);
         tvSkyOffset.setText(days >= 0 ? getString(R.string.days_from_today, days)
                 : getString(R.string.days_before_today, -days));
@@ -364,6 +581,13 @@ public class MainActivity extends ComponentActivity {
         detailsButton.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_planet_info, 0, 0, 0);
         moonsButton.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_fly_to, 0, 0, 0);
         TextViewCompat.setCompoundDrawableTintList(moonsButton, ColorStateList.valueOf(0xFF000000)); // Black icon on the white button
+
+        // Show moons frames the planet together with its moons
+        moonsButton.setOnClickListener(v -> {
+            int planet = cardBody;
+            closePanels();
+            glSurfaceView.queueEvent(() -> renderer.setMoonsView(planet));
+        });
 
         // All details opens the full dialog
         detailsButton.setOnClickListener(v -> {
@@ -410,6 +634,9 @@ public class MainActivity extends ComponentActivity {
         addInfoRow(getString(R.string.label_mass), data.mass, factsLayout, boxBackground);
         addInfoRow(getString(R.string.label_rotation_period), data.rotationPeriod, factsLayout, boxBackground);
         addInfoRow(getString(R.string.label_number_of_moons), data.numberOfMoons, factsLayout, boxBackground);
+
+        // Only planets with major moons can show them
+        findViewById(R.id.btn_card_moons).setVisibility(SolarSystemData.moonCountOf(target) > 0 ? View.VISIBLE : View.GONE);
 
         cardBody = target;
         planetCard.setAlpha(0.0f);
@@ -537,6 +764,7 @@ public class MainActivity extends ComponentActivity {
         View layers = findViewById(R.id.layers_panel);
         View sky = findViewById(R.id.sky_panel);
         View card = findViewById(R.id.planet_card);
+        View moons = findViewById(R.id.moons_panel);
         View performanceText = findViewById(R.id.tv_performance_info);
         View menuButton = findViewById(R.id.btn_menu);
         View menuItemsContainer = findViewById(R.id.menu_container);
@@ -549,6 +777,7 @@ public class MainActivity extends ComponentActivity {
         final int[] layersBase = marginsOf(layers);
         final int[] skyBase = marginsOf(sky);
         final int[] cardBase = marginsOf(card);
+        final int[] moonsBase = marginsOf(moons);
         final int[] performanceTextBase = marginsOf(performanceText);
         final int[] menuButtonBase = marginsOf(menuButton);
         final int[] menuItemsBase = marginsOf(menuItemsContainer);
@@ -578,6 +807,8 @@ public class MainActivity extends ComponentActivity {
                     skyBase[2] + endInset, skyBase[3] + bars.bottom);
             applyMargins(card, cardBase[0] + startInset, cardBase[1],
                     cardBase[2] + endInset, cardBase[3] + bars.bottom);
+            applyMargins(moons, moonsBase[0] + startInset, moonsBase[1],
+                    moonsBase[2] + endInset, moonsBase[3] + bars.bottom);
             applyMargins(performanceText, performanceTextBase[0] + startInset, performanceTextBase[1],
                     performanceTextBase[2], performanceTextBase[3]);
             applyMargins(menuButton, menuButtonBase[0], menuButtonBase[1] + bars.top,
@@ -622,6 +853,8 @@ public class MainActivity extends ComponentActivity {
                     tvPlanetName.setText(name);
                 }
                 updateSkyUi();
+                updateMoonsUi();
+                updateSubtitle();
                 updatePlanetCard();
             }
             handler.postDelayed(this, 100); // Update every 100ms
@@ -666,7 +899,8 @@ public class MainActivity extends ComponentActivity {
             case 7 -> PlanetData.getSaturn(this);
             case 8 -> PlanetData.getUranus(this);
             case 9 -> PlanetData.getNeptune(this);
-            default -> PlanetData.getEarth(this);
+            default -> target >= SolarSystemData.MOON_FIRST
+                    ? PlanetData.getMajorMoon(this, target - SolarSystemData.MOON_FIRST) : PlanetData.getEarth(this);
         };
     }
 
@@ -676,7 +910,7 @@ public class MainActivity extends ComponentActivity {
 
         // Get planet data based on current camera target
         int target = renderer.getCameraTarget();
-        boolean isMoon = (target == 4);
+        boolean isMoon = (target == 4 || target >= SolarSystemData.MOON_FIRST);
         PlanetData data = getPlanetData(target);
 
         // Update title text

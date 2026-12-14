@@ -20,6 +20,9 @@ public class Sphere {
     public static final int TRIANGLES_PER_SPHERE = LATITUDE_BANDS * LONGITUDE_BANDS * 2; // Triangles in one sphere
     public static final int RING_TRIANGLES = 120 * 2; // Triangles in the ring disc
 
+    // Static constants - Defaults
+    private static final float[] WHITE = {1.0f, 1.0f, 1.0f}; // Neutral tint and no-op rim color
+
     // Private instance variables - Buffers
     private FloatBuffer vertexBuffer; // Buffer containing sphere vertex positions
     private FloatBuffer texBuffer; // Buffer containing texture coordinates for vertices
@@ -52,6 +55,7 @@ public class Sphere {
     private int programMotionBlur; // OpenGL shader program ID for motion blur effect
     private int programSun; // OpenGL shader program ID for rendering Sun
     private int programRings; // OpenGL shader program ID for rendering rings
+    private int programShell; // OpenGL shader program ID for rendering additive atmosphere shells
 
     // Private instance variables - Shader uniforms - Earth
     private int earthTextureUniformHandler; // Shader uniform location for Earth texture
@@ -62,6 +66,8 @@ public class Sphere {
     private int earthSpecularTextureUniformHandler; // Shader uniform location for Earth specular map
     private int earthNormalTextureUniformHandler; // Shader uniform location for Earth normal map
     private int earthModelMatrixUniformHandler; // Shader uniform location for Earth model matrix
+    private int earthAtmosphereUniformHandler; // Shader uniform location for the Earth rim glow strength
+    private int earthNightLightsUniformHandler; // Shader uniform location for the city lights strength
 
     // Private instance variables - Shader uniforms - Sun
     private int sunTextureUniformHandler; // Shader uniform location for Sun texture
@@ -74,6 +80,27 @@ public class Sphere {
     private int planetLightDirectionUniformHandler; // Shader uniform location for planet light direction
     private int planetLightColorUniformHandler; // Shader uniform location for planet light color
     private int planetModelMatrixUniformHandler; // Shader uniform location for planet model matrix
+    private int planetTintUniformHandler; // Shader uniform location for the color the texture is tinted with
+    private int planetRimColorUniformHandler; // Shader uniform location for the rim glow color
+    private int planetRimStrengthUniformHandler; // Shader uniform location for the rim glow strength
+
+    // Private instance variables - Shader uniforms - Atmosphere shell
+    private int shellMatrixHandler; // Shader uniform location for shell MVP matrix
+    private int shellModelMatrixHandler; // Shader uniform location for shell model matrix
+    private int shellLightDirectionHandler; // Shader uniform location for shell light direction
+    private int shellColorHandler; // Shader uniform location for shell color
+    private int shellStrengthHandler; // Shader uniform location for shell strength
+
+    // Private instance variables - Lumpy geometry for small irregular moons
+    private int lumpyVertexVbo; // GPU buffer containing lumpy sphere vertex positions
+    private int lumpyTexVbo; // GPU buffer containing lumpy sphere texture coordinates
+    private int lumpyNormalVbo; // GPU buffer containing lumpy sphere vertex normals
+    private int lumpyIndexIbo; // GPU buffer containing lumpy sphere triangle indices
+    private int lumpyNumIndices; // Total number of lumpy sphere triangle indices
+    private FloatBuffer lumpyVertexBuffer; // Buffer containing lumpy sphere vertex positions
+    private FloatBuffer lumpyTexBuffer; // Buffer containing lumpy sphere texture coordinates
+    private FloatBuffer lumpyNormalBuffer; // Buffer containing lumpy sphere vertex normals
+    private ShortBuffer lumpyIndexBuffer; // Buffer containing lumpy sphere triangle indices
 
     // Private instance variables - Shader uniforms - Background
     private int backgroundTextureUniformHandler; // Shader uniform location for background texture
@@ -101,6 +128,7 @@ public class Sphere {
     public void init() {
         generateSphere();
         generateRings();
+        generateLumpySphere();
         createBuffers();
 
         // Vertex shader code for rendering the sphere (basic version)
@@ -148,7 +176,9 @@ public class Sphere {
                         "uniform sampler2D uEarthNightTexture;" +                                       // Uniform sampler for earth night texture
                         "uniform sampler2D uCloudTexture;" +                                            // Uniform sampler for cloud texture
                         "uniform sampler2D uSpecularTexture;" +                                         // Uniform sampler for specular map
-                        "uniform sampler2D uNormalTexture;" +                                           // Uniform sampler for normal map
+                        "uniform sampler2D uNormalTexture;" +
+                        "uniform float uAtmosphere;" +
+                        "uniform float uNightLights;" +                                           // Uniform sampler for normal map
                         "uniform float uCloudRotation;" +                                               // Uniform for cloud rotation (degrees)
                         "uniform float uCloudAlpha;" +                                                  // Uniform for cloud transparency
                         "uniform vec3 uLightDirection;" +                                              // Uniform for light direction (from Sun)
@@ -172,7 +202,7 @@ public class Sphere {
                         "  float NdotL = dot(normal, lightDir);" +                                      // Calculate dot product (can be negative for shadow)
                         "  float dayNightBlend = smoothstep(-0.3, 0.2, NdotL);" +                       // Smooth transition between day and night (shadow area uses night texture)
                         "  vec3 dayColor = earthColor.rgb;" +                                           // Day texture color
-                        "  vec3 nightColor = earthNightColor.rgb * 2.5;" +                              // Night texture color - boosted for visibility
+                        "  vec3 nightColor = earthNightColor.rgb * 2.5 * uNightLights;" +                              // Night texture color - boosted for visibility
                         "  vec3 baseColor = mix(nightColor, dayColor, dayNightBlend);" +                // Blend day/night textures based on light
                         "  float litNdotL = max(NdotL, 0.0);" +                                         // Clamped for lighting calculations
                         "  float nightFactor = 1.0 - dayNightBlend;" +                                 // How much we're in night (0 = day, 1 = night)
@@ -186,7 +216,9 @@ public class Sphere {
                         "  float blendFactor = cloudMask * uCloudAlpha;" +                              // Compute blend factor with alpha
                         "  vec3 cloudColor = vec3(cloudMask);" +                                        // Convert to grayscale color
                         "  vec3 litColor = baseColor * (ambient + litNdotL * uLightColor);" +           // Apply ambient + diffuse lighting
-                        "  litColor += specular * uLightColor * 0.5;" +                                 // Add specular highlights
+                        "  litColor += specular * uLightColor * 0.5;" +
+                        "  float rim = pow(1.0 - max(dot(normalize(vNormal), viewDir), 0.0), 3.0);" +
+                        "  litColor += vec3(0.35, 0.62, 1.0) * rim * uAtmosphere * (0.15 + litNdotL);" +                                 // Add specular highlights
                         "  vec3 finalColor = mix(litColor, cloudColor, clamp(blendFactor, 0.0, 1.0));" + // Blend with clouds
                         "  gl_FragColor = vec4(finalColor, earthColor.a);" +                            // Output final color
                         "}";
@@ -211,7 +243,10 @@ public class Sphere {
         // Fragment shader code for planets with realistic lighting
         String planetFragmentShaderCode =
                 "precision mediump float;" +                                                            // Set floating-point precision
-                        "uniform sampler2D uPlanetTexture;" +                                           // Uniform sampler for planet texture
+                        "uniform sampler2D uPlanetTexture;" +
+                        "uniform vec3 uTint;" +
+                        "uniform vec3 uRimColor;" +
+                        "uniform float uRimStrength;" +                                           // Uniform sampler for planet texture
                         "uniform vec3 uLightDirection;" +                                              // Uniform for light direction (from Sun)
                         "uniform vec3 uLightColor;" +                                                   // Uniform for light color
                         "varying vec2 vTexCoord;" +                                                     // Varying variable to receive texture coordinates from vertex shader
@@ -230,7 +265,9 @@ public class Sphere {
                         "  vec3 reflectDir = reflect(-lightDir, normal);" +                             // Reflection direction for specular
                         "  float specular = pow(max(dot(viewDir, reflectDir), 0.0), 16.0);" +          // Specular highlight (lower shininess than Earth)
                         "  specular *= dayNightBlend * 0.1;" +                                          // Subtle specular, only on day side
-                        "  vec3 finalColor = diffuse + specular * uLightColor;" +                       // Combine diffuse and specular
+                        "  vec3 finalColor = diffuse * uTint + specular * uLightColor;" +
+                        "  float rim = pow(1.0 - max(dot(normal, viewDir), 0.0), 3.0);" +
+                        "  finalColor += uRimColor * rim * uRimStrength * (0.25 + litNdotL);" +                       // Combine diffuse and specular
                         "  gl_FragColor = vec4(finalColor, planetColor.a);" +                          // Output final color
                         "}";
 
@@ -308,6 +345,23 @@ public class Sphere {
 
         int ringFragmentShader = loadShader(GLES32.GL_FRAGMENT_SHADER, ringFragmentShaderCode);
 
+        // Fragment shader code for a back-face atmosphere shell that glows between the planet limb and the shell edge
+        String shellFragmentShaderCode =
+                "precision mediump float;" +
+                        "uniform vec3 uLightDirection;" +
+                        "uniform vec3 uShellColor;" +
+                        "uniform float uShellStrength;" +
+                        "varying vec3 vNormal;" +
+                        "varying vec3 vPosition;" +
+                        "void main() {" +
+                        "  vec3 normal = normalize(vNormal);" +
+                        "  vec3 viewDir = normalize(-vPosition);" +
+                        "  float edge = pow(smoothstep(0.0, 0.42, -dot(normal, viewDir)), 2.2);" + // Scattering strength from the edge of the shell towards the planet
+                        "  float day = clamp(dot(normal, normalize(-uLightDirection)) + 0.35, 0.0, 1.0);" + // Only the sunlit side scatters
+                        "  gl_FragColor = vec4(uShellColor * edge * day * uShellStrength, 1.0);" +
+                        "}";
+        int shellFragmentShader = loadShader(GLES32.GL_FRAGMENT_SHADER, shellFragmentShaderCode);
+
         // Link every program with the same fixed attribute locations so shared handles are valid on all devices
         programEarth = createProgram("earth", earthVertexShader, earthFragmentShader);
         programPlanet = createProgram("planet", planetVertexShader, planetFragmentShader);
@@ -315,8 +369,11 @@ public class Sphere {
         programBackground = createProgram("background", vertexShader, sphereFragmentShader);
         programMotionBlur = createProgram("motionBlur", vertexShader, motionBlurFragmentShader);
         programRings = createProgram("rings", vertexShader, ringFragmentShader);
+        programShell = createProgram("shell", earthVertexShader, shellFragmentShader);
 
         earthModelMatrixUniformHandler = GLES32.glGetUniformLocation(programEarth, "uModelMatrix");
+        earthAtmosphereUniformHandler = GLES32.glGetUniformLocation(programEarth, "uAtmosphere");
+        earthNightLightsUniformHandler = GLES32.glGetUniformLocation(programEarth, "uNightLights");
         earthTextureUniformHandler = GLES32.glGetUniformLocation(programEarth, "uEarthTexture");
         earthNightTextureUniformHandler = GLES32.glGetUniformLocation(programEarth, "uEarthNightTexture");
         earthCloudTextureUniformHandler = GLES32.glGetUniformLocation(programEarth, "uCloudTexture");
@@ -343,6 +400,14 @@ public class Sphere {
         planetLightDirectionUniformHandler = GLES32.glGetUniformLocation(programPlanet, "uLightDirection");
         planetLightColorUniformHandler = GLES32.glGetUniformLocation(programPlanet, "uLightColor");
         planetModelMatrixUniformHandler = GLES32.glGetUniformLocation(programPlanet, "uModelMatrix");
+        planetTintUniformHandler = GLES32.glGetUniformLocation(programPlanet, "uTint");
+        planetRimColorUniformHandler = GLES32.glGetUniformLocation(programPlanet, "uRimColor");
+        planetRimStrengthUniformHandler = GLES32.glGetUniformLocation(programPlanet, "uRimStrength");
+        shellMatrixHandler = GLES32.glGetUniformLocation(programShell, "uMVPMatrix");
+        shellModelMatrixHandler = GLES32.glGetUniformLocation(programShell, "uModelMatrix");
+        shellLightDirectionHandler = GLES32.glGetUniformLocation(programShell, "uLightDirection");
+        shellColorHandler = GLES32.glGetUniformLocation(programShell, "uShellColor");
+        shellStrengthHandler = GLES32.glGetUniformLocation(programShell, "uShellStrength");
         ringTextureUniformHandler = GLES32.glGetUniformLocation(programRings, "uRingTexture");
         ringMatrixHandler = GLES32.glGetUniformLocation(programRings, "uMVPMatrix");
     }
@@ -458,6 +523,99 @@ public class Sphere {
         indexBuffer.put(indices).position(0);
     }
 
+    // Get the displaced position of the lumpy sphere for a latitude angle and a longitude angle
+    private static void lumpyPoint(float theta, float phi, float[] out) {
+        float sinTheta = (float) Math.sin(theta);
+        float radius = 1.0f
+                + 0.14f * (float) Math.sin(3.0f * phi + 1.3f) * sinTheta
+                + 0.10f * (float) Math.cos(2.0f * theta + 0.7f)
+                + 0.08f * (float) Math.sin(5.0f * phi - 2.0f * theta) * sinTheta;
+        // Stretched like a potato so it is clearly not a sphere
+        out[0] = radius * sinTheta * (float) Math.cos(phi) * 1.25f;
+        out[1] = radius * (float) Math.cos(theta) * 0.85f;
+        out[2] = radius * sinTheta * (float) Math.sin(phi) * 0.95f;
+    }
+
+    // Generate a low-poly displaced sphere used for the small irregular moons Phobos and Deimos
+    private void generateLumpySphere() {
+        int latBands = 14;
+        int lonBands = 20;
+        int numVertices = (latBands + 1) * (lonBands + 1);
+        float[] vertices = new float[3 * numVertices];
+        float[] normals = new float[3 * numVertices];
+        float[] texCords = new float[2 * numVertices];
+        short[] indices = new short[6 * latBands * lonBands];
+        float[] point = new float[3];
+        float[] along = new float[3];
+        float[] across = new float[3];
+        float step = 0.01f;
+
+        int vertexIndex = 0;
+        int texIndex = 0;
+        for (int lat = 0; lat <= latBands; lat++) {
+            float theta = lat * (float) Math.PI / latBands;
+            for (int lon = 0; lon <= lonBands; lon++) {
+                float phi = lon * 2.0f * (float) Math.PI / lonBands;
+                lumpyPoint(theta, phi, point);
+
+                // The normal is the cross product of the two surface directions (poles use the position instead)
+                float safeTheta = Math.clamp(theta, 0.05f, (float) Math.PI - 0.05f);
+                lumpyPoint(safeTheta, phi + step, along);
+                lumpyPoint(safeTheta + step, phi, across);
+                lumpyPoint(safeTheta, phi, point);
+                float ax = along[0] - point[0];
+                float ay = along[1] - point[1];
+                float az = along[2] - point[2];
+                float bx = across[0] - point[0];
+                float by = across[1] - point[1];
+                float bz = across[2] - point[2];
+                float nx = ay * bz - az * by;
+                float ny = az * bx - ax * bz;
+                float nz = ax * by - ay * bx;
+                float length = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+                lumpyPoint(theta, phi, point);
+                // Point the normal away from the center
+                if (nx * point[0] + ny * point[1] + nz * point[2] < 0.0f) {
+                    length = -length;
+                }
+
+                vertices[vertexIndex] = point[0];
+                vertices[vertexIndex + 1] = point[1];
+                vertices[vertexIndex + 2] = point[2];
+                normals[vertexIndex] = nx / length;
+                normals[vertexIndex + 1] = ny / length;
+                normals[vertexIndex + 2] = nz / length;
+                vertexIndex += 3;
+                texCords[texIndex++] = 1.0f - lon / (float) lonBands;
+                texCords[texIndex++] = lat / (float) latBands;
+            }
+        }
+
+        int index = 0;
+        for (int lat = 0; lat < latBands; lat++) {
+            for (int lon = 0; lon < lonBands; lon++) {
+                int first = lat * (lonBands + 1) + lon;
+                int second = first + lonBands + 1;
+                indices[index++] = (short) first;
+                indices[index++] = (short) second;
+                indices[index++] = (short) (first + 1);
+                indices[index++] = (short) second;
+                indices[index++] = (short) (second + 1);
+                indices[index++] = (short) (first + 1);
+            }
+        }
+        lumpyNumIndices = index;
+
+        lumpyVertexBuffer = ByteBuffer.allocateDirect(vertices.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+        lumpyVertexBuffer.put(vertices).position(0);
+        lumpyNormalBuffer = ByteBuffer.allocateDirect(normals.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+        lumpyNormalBuffer.put(normals).position(0);
+        lumpyTexBuffer = ByteBuffer.allocateDirect(texCords.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+        lumpyTexBuffer.put(texCords).position(0);
+        lumpyIndexBuffer = ByteBuffer.allocateDirect(indices.length * 2).order(ByteOrder.nativeOrder()).asShortBuffer();
+        lumpyIndexBuffer.put(indices).position(0);
+    }
+
     // Generate ring geometry (flat disc)
     private void generateRings() {
         int segments = 120; // Number of radial segments
@@ -542,6 +700,10 @@ public class Sphere {
         ringVertexVbo = uploadBuffer(GLES32.GL_ARRAY_BUFFER, ringVertexBuffer, ringVertexBuffer.capacity() * 4);
         ringTexVbo = uploadBuffer(GLES32.GL_ARRAY_BUFFER, ringTexBuffer, ringTexBuffer.capacity() * 4);
         ringIndexIbo = uploadBuffer(GLES32.GL_ELEMENT_ARRAY_BUFFER, ringIndexBuffer, ringIndexBuffer.capacity() * 2);
+        lumpyVertexVbo = uploadBuffer(GLES32.GL_ARRAY_BUFFER, lumpyVertexBuffer, lumpyVertexBuffer.capacity() * 4);
+        lumpyTexVbo = uploadBuffer(GLES32.GL_ARRAY_BUFFER, lumpyTexBuffer, lumpyTexBuffer.capacity() * 4);
+        lumpyNormalVbo = uploadBuffer(GLES32.GL_ARRAY_BUFFER, lumpyNormalBuffer, lumpyNormalBuffer.capacity() * 4);
+        lumpyIndexIbo = uploadBuffer(GLES32.GL_ELEMENT_ARRAY_BUFFER, lumpyIndexBuffer, lumpyIndexBuffer.capacity() * 2);
     }
 
     // Bind the sphere geometry and enable its attributes
@@ -575,7 +737,7 @@ public class Sphere {
     }
 
     // Draw the Earth using the specified Earth and cloud textures and MVP matrix
-    public void drawEarth(int earthTexture, int earthNightTexture, int cloudTexture, int specularTexture, int normalTexture, float cloudRotation, float cloudAlpha, float[] mvpMatrix, float[] modelMatrix, float[] lightDirection, float[] lightColor) {
+    public void drawEarth(int earthTexture, int earthNightTexture, int cloudTexture, int specularTexture, int normalTexture, float cloudRotation, float cloudAlpha, float[] mvpMatrix, float[] modelMatrix, float[] lightDirection, float[] lightColor, float atmosphere, float nightLights) {
         GLES32.glUseProgram(programEarth);
         bindSphere(true);
 
@@ -601,6 +763,8 @@ public class Sphere {
 
         GLES32.glUniform1f(earthCloudRotationUniformHandler, cloudRotation);
         GLES32.glUniform1f(earthCloudAlphaUniformHandler, cloudAlpha);
+        GLES32.glUniform1f(earthAtmosphereUniformHandler, atmosphere);
+        GLES32.glUniform1f(earthNightLightsUniformHandler, nightLights);
         GLES32.glUniform3fv(sunLightDirectionUniformHandler, 1, lightDirection, 0);
         GLES32.glUniform3fv(sunLightColorUniformHandler, 1, lightColor, 0);
         GLES32.glUniformMatrix4fv(matrixHandler, 1, false, mvpMatrix, 0);
@@ -611,8 +775,18 @@ public class Sphere {
 
     // Draw a planet with realistic lighting using the specified planet texture, MVP matrix, model matrix, light direction, and light color
     public void drawPlanet(int planetTexture, float[] mvpMatrix, float[] modelMatrix, float[] lightDirection, float[] lightColor) {
+        drawPlanet(planetTexture, mvpMatrix, modelMatrix, lightDirection, lightColor, WHITE, WHITE, 0.0f, false);
+    }
+
+    // Draw a planet or moon that is tinted and optionally has a rim glow, as a smooth sphere or as the lumpy sphere of small moons
+    public void drawPlanet(int planetTexture, float[] mvpMatrix, float[] modelMatrix, float[] lightDirection, float[] lightColor,
+                           float[] tint, float[] rimColor, float rimStrength, boolean lumpy) {
         GLES32.glUseProgram(programPlanet);
-        bindSphere(true);
+        if (lumpy) {
+            bindLumpy();
+        } else {
+            bindSphere(true);
+        }
 
         GLES32.glActiveTexture(GLES32.GL_TEXTURE0);
         GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, planetTexture);
@@ -620,10 +794,59 @@ public class Sphere {
 
         GLES32.glUniform3fv(planetLightDirectionUniformHandler, 1, lightDirection, 0);
         GLES32.glUniform3fv(planetLightColorUniformHandler, 1, lightColor, 0);
+        GLES32.glUniform3fv(planetTintUniformHandler, 1, tint, 0);
+        GLES32.glUniform3fv(planetRimColorUniformHandler, 1, rimColor, 0);
+        GLES32.glUniform1f(planetRimStrengthUniformHandler, rimStrength);
         GLES32.glUniformMatrix4fv(matrixHandlerPlanet, 1, false, mvpMatrix, 0);
         GLES32.glUniformMatrix4fv(planetModelMatrixUniformHandler, 1, false, modelMatrix, 0);
 
+        if (lumpy) {
+            GLES32.glDrawElements(GLES32.GL_TRIANGLES, lumpyNumIndices, GLES32.GL_UNSIGNED_SHORT, 0);
+            GLES32.glDisableVertexAttribArray(ATTR_POSITION);
+            GLES32.glDisableVertexAttribArray(ATTR_TEXCOORD);
+            GLES32.glDisableVertexAttribArray(ATTR_NORMAL);
+            GLES32.glBindBuffer(GLES32.GL_ARRAY_BUFFER, 0);
+            GLES32.glBindBuffer(GLES32.GL_ELEMENT_ARRAY_BUFFER, 0);
+        } else {
+            drawSphereElements(true);
+        }
+    }
+
+    // Bind the lumpy sphere geometry and enable its attributes
+    private void bindLumpy() {
+        GLES32.glBindBuffer(GLES32.GL_ARRAY_BUFFER, lumpyVertexVbo);
+        GLES32.glVertexAttribPointer(ATTR_POSITION, 3, GLES32.GL_FLOAT, false, 0, 0);
+        GLES32.glEnableVertexAttribArray(ATTR_POSITION);
+
+        GLES32.glBindBuffer(GLES32.GL_ARRAY_BUFFER, lumpyTexVbo);
+        GLES32.glVertexAttribPointer(ATTR_TEXCOORD, 2, GLES32.GL_FLOAT, false, 0, 0);
+        GLES32.glEnableVertexAttribArray(ATTR_TEXCOORD);
+
+        GLES32.glBindBuffer(GLES32.GL_ARRAY_BUFFER, lumpyNormalVbo);
+        GLES32.glVertexAttribPointer(ATTR_NORMAL, 3, GLES32.GL_FLOAT, false, 0, 0);
+        GLES32.glEnableVertexAttribArray(ATTR_NORMAL);
+        GLES32.glBindBuffer(GLES32.GL_ELEMENT_ARRAY_BUFFER, lumpyIndexIbo);
+    }
+
+    // Draw an additive atmosphere shell seen from the inside, so it glows between the planet limb and the shell edge
+    public void drawShell(float[] mvpMatrix, float[] modelMatrix, float[] lightDirection, float[] color, float strength) {
+        GLES32.glUseProgram(programShell);
+        bindSphere(true);
+        GLES32.glEnable(GLES32.GL_CULL_FACE);
+        GLES32.glCullFace(GLES32.GL_BACK); // The sphere triangles are wound clockwise from outside, so this keeps only the far side of the shell
+        GLES32.glBlendFunc(GLES32.GL_ONE, GLES32.GL_ONE); // Add the light on top of the scene
+        GLES32.glDepthMask(false);
+
+        GLES32.glUniform3fv(shellLightDirectionHandler, 1, lightDirection, 0);
+        GLES32.glUniform3fv(shellColorHandler, 1, color, 0);
+        GLES32.glUniform1f(shellStrengthHandler, strength);
+        GLES32.glUniformMatrix4fv(shellMatrixHandler, 1, false, mvpMatrix, 0);
+        GLES32.glUniformMatrix4fv(shellModelMatrixHandler, 1, false, modelMatrix, 0);
         drawSphereElements(true);
+
+        GLES32.glDepthMask(true);
+        GLES32.glBlendFunc(GLES32.GL_SRC_ALPHA, GLES32.GL_ONE_MINUS_SRC_ALPHA);
+        GLES32.glDisable(GLES32.GL_CULL_FACE);
     }
 
     // Draw the background space texture as a large sphere with depth testing disabled

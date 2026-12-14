@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Moon names -->
+    <string name="io_name">Io</string>
+    <string name="europa_name">Europa</string>
+    <string name="ganymede_name">Ganymede</string>
+    <string name="callisto_name">Callisto</string>
+    <string name="titan_name">Titan</string>
+    <string name="phobos_name">Phobos</string>
+    <string name="deimos_name">Deimos</string>
+
+    <!-- Moon facts: mass, gravity, density, orbital eccentricity, atmospheric composition, average surface temperature,
+         surface pressure, albedo, notable surface features, discovery date, discovered by, missions visited -->
+    <string-array name="io_facts">
+        <item>8.93 × 10²² kg (0.015× Earth)</item>
+        <item>1.80 m/s² (0.183× Earth)</item>
+        <item>3,528 kg/m³</item>
+        <item>0.0041</item>
+        <item>Very thin: mostly sulfur dioxide (SO₂)</item>
+        <item>–143°C (130 K), lava hot spots above 1,600°C</item>
+        <item>~10⁻⁹ bar</item>
+        <item>0.63 (high reflectivity)</item>
+        <item>About 400 active volcanoes, sulfur plains, lava lakes</item>
+        <item>January 1610</item>
+        <item>Galileo Galilei</item>
+        <item>Pioneer 10 and 11, Voyager 1 and 2, Galileo, Juno, New Horizons</item>
+    </string-array>
+    <string-array name="europa_facts">
+        <item>4.80 × 10²² kg (0.008× Earth)</item>
+        <item>1.31 m/s² (0.134× Earth)</item>
+        <item>3,013 kg/m³</item>
+        <item>0.0094</item>
+        <item>Extremely thin: oxygen (O₂)</item>
+        <item>–160°C (110 K)</item>
+        <item>~10⁻¹² bar (essentially vacuum)</item>
+        <item>0.67 (very high reflectivity)</item>
+        <item>Smooth ice crust cut by long cracks, a salty ocean below the ice</item>
+        <item>January 1610</item>
+        <item>Galileo Galilei</item>
+        <item>Pioneer 10 and 11, Voyager 1 and 2, Galileo, Juno, Europa Clipper</item>
+    </string-array>
+    <string-array name="ganymede_facts">
+        <item>1.48 × 10²³ kg (0.025× Earth)</item>
+        <item>1.43 m/s² (0.146× Earth)</item>
+        <item>1,936 kg/m³</item>
+        <item>0.0013</item>
+        <item>Extremely thin: oxygen (O₂)</item>
+        <item>–163°C (110 K)</item>
+        <item>~10⁻¹² bar (essentially vacuum)</item>
+        <item>0.43</item>
+        <item>Largest moon in the Solar System, own magnetic field, grooved terrain</item>
+        <item>January 1610</item>
+        <item>Galileo Galilei</item>
+        <item>Pioneer 10 and 11, Voyager 1 and 2, Galileo, Juno, JUICE</item>
+    </string-array>
+    <string-array name="callisto_facts">
+        <item>1.08 × 10²³ kg (0.018× Earth)</item>
+        <item>1.24 m/s² (0.126× Earth)</item>
+        <item>1,834 kg/m³</item>
+        <item>0.0074</item>
+        <item>Extremely thin: carbon dioxide (CO₂)</item>
+        <item>–139°C (134 K)</item>
+        <item>~10⁻¹² bar (essentially vacuum)</item>
+        <item>0.17 (dark)</item>
+        <item>Most heavily cratered surface known, Valhalla impact basin</item>
+        <item>January 1610</item>
+        <item>Galileo Galilei</item>
+        <item>Pioneer 10 and 11, Voyager 1 and 2, Galileo, Juno</item>
+    </string-array>
+    <string-array name="titan_facts">
+        <item>1.35 × 10²³ kg (0.0225× Earth)</item>
+        <item>1.35 m/s² (0.138× Earth)</item>
+        <item>1,880 kg/m³</item>
+        <item>0.0288</item>
+        <item>95% N₂, 5% CH₄ (thick, orange haze)</item>
+        <item>–179°C (94 K)</item>
+        <item>147 kPa (1.45× Earth)</item>
+        <item>0.22</item>
+        <item>Methane lakes and seas, dune fields, thick orange haze</item>
+        <item>25 March 1655</item>
+        <item>Christiaan Huygens</item>
+        <item>Pioneer 11, Voyager 1 and 2, Cassini–Huygens, Dragonfly (planned)</item>
+    </string-array>
+    <string-array name="phobos_facts">
+        <item>1.07 × 10¹⁶ kg</item>
+        <item>0.0057 m/s² (0.0006× Earth)</item>
+        <item>1,876 kg/m³</item>
+        <item>0.0151</item>
+        <item>None</item>
+        <item>–40°C (233 K)</item>
+        <item>None (vacuum)</item>
+        <item>0.071 (very dark)</item>
+        <item>Stickney crater, long grooves, irregular potato shape (27 × 22 × 18 km)</item>
+        <item>18 August 1877</item>
+        <item>Asaph Hall</item>
+        <item>Mariner 9, Viking 1 and 2, Phobos 2, Mars Express, MMX (planned)</item>
+    </string-array>
+    <string-array name="deimos_facts">
+        <item>1.48 × 10¹⁵ kg</item>
+        <item>0.003 m/s² (0.0003× Earth)</item>
+        <item>1,471 kg/m³</item>
+        <item>0.0002</item>
+        <item>None</item>
+        <item>–40°C (233 K)</item>
+        <item>None (vacuum)</item>
+        <item>0.068 (very dark)</item>
+        <item>Smooth dusty surface, irregular shape (15 × 12 × 10 km)</item>
+        <item>12 August 1877</item>
+        <item>Asaph Hall</item>
+        <item>Mariner 9, Viking 1 and 2, Mars Express</item>
+    </string-array>
+</resources>

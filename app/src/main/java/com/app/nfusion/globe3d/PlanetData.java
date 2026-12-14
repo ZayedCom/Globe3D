@@ -2,8 +2,19 @@ package com.app.nfusion.globe3d;
 
 import android.content.Context;
 
+import java.util.Locale;
+
 // Data class containing physical, orbital, and exploration information for celestial bodies
 public class PlanetData {
+    // Static constants - Resources of the major moons (index 0 to 6 is Io, Europa, Ganymede, Callisto, Titan, Phobos, Deimos)
+    public static final int[] MOON_NAME_RESOURCES = {R.string.io_name, R.string.europa_name, R.string.ganymede_name,
+            R.string.callisto_name, R.string.titan_name, R.string.phobos_name, R.string.deimos_name}; // Name of each moon
+    private static final int[] MOON_FACT_RESOURCES = {R.array.io_facts, R.array.europa_facts, R.array.ganymede_facts,
+            R.array.callisto_facts, R.array.titan_facts, R.array.phobos_facts, R.array.deimos_facts}; // Facts of each moon
+    private static final int[] PLANET_NAME_RESOURCES = {R.string.sun_name, R.string.mercury_name, R.string.venus_name,
+            R.string.earth_name, R.string.moon_name, R.string.mars_name, R.string.jupiter_name, R.string.saturn_name,
+            R.string.uranus_name, R.string.neptune_name}; // Name of each body by body index
+
     // Public instance variables - Physical properties
     public String name; // Name of the celestial body
     public String mass; // Mass of the celestial body
@@ -111,6 +122,41 @@ public class PlanetData {
         data.discoveryDate = context.getString(R.string.moon_discovery_date);
         data.discoveredBy = context.getString(R.string.moon_discovered_by);
         data.missionsVisited = context.getString(R.string.moon_missions_visited);
+        return data;
+    }
+
+    // Get data of a major moon (index 0 to 6 is Io, Europa, Ganymede, Callisto, Titan, Phobos, Deimos)
+    public static PlanetData getMajorMoon(Context context, int moon) {
+        String[] facts = context.getResources().getStringArray(MOON_FACT_RESOURCES[moon]);
+        double radiusKm = SolarSystemData.MOON_RADIUS_KM[moon];
+        double distanceKm = SolarSystemData.MOON_DISTANCE_KM[moon];
+        double periodDays = SolarSystemData.MOON_PERIOD_DAYS[moon];
+        String parent = context.getString(PLANET_NAME_RESOURCES[SolarSystemData.MOON_PARENT[moon]]);
+
+        PlanetData data = new PlanetData();
+        data.name = context.getString(MOON_NAME_RESOURCES[moon]);
+        data.mass = facts[0];
+        data.diameter = radiusKm < 100.0 ? String.format(Locale.getDefault(), "%.1f km", radiusKm * 2.0)
+                : String.format(Locale.getDefault(), "%,.0f km", radiusKm * 2.0);
+        data.radius = radiusKm < 100.0 ? String.format(Locale.getDefault(), "%.1f km", radiusKm)
+                : String.format(Locale.getDefault(), "%,.0f km", radiusKm);
+        data.gravity = facts[1];
+        data.density = facts[2];
+        data.rotationPeriod = String.format(Locale.getDefault(), "%.2f days (tidally locked)", periodDays);
+        data.orbitalPeriod = String.format(Locale.getDefault(), "%.2f days (around %s)", periodDays, parent);
+        data.axialTilt = "~0° (tidally locked)";
+        data.orbitalSpeed = String.format(Locale.getDefault(), "%.2f km/s", 2.0 * Math.PI * distanceKm / (periodDays * 86400.0));
+        data.orbitalEccentricity = facts[3];
+        data.numberOfMoons = "0";
+        data.rings = "No";
+        data.atmosphericComposition = facts[4];
+        data.averageSurfaceTemperature = facts[5];
+        data.surfacePressure = facts[6];
+        data.colorAlbedo = facts[7];
+        data.notableSurfaceFeatures = facts[8];
+        data.discoveryDate = facts[9];
+        data.discoveredBy = facts[10];
+        data.missionsVisited = facts[11];
         return data;
     }
 

@@ -22,14 +22,21 @@ public class Renderer implements GLSurfaceView.Renderer {
     private static final float maxElevation = 1.4f; // Maximum camera vertical angle
     private static final float fullTurn = (float) (Math.PI * 2.0f); // Full rotation in radians
     private static final float minScale = 0.1f; // Minimum allowed zoom level
+    private static final float maxScale = 5.0f; // Maximum allowed zoom level
     private static final float solarSystemMinScale = 0.05f; // Minimum zoom level of the Solar System view, so Neptune's orbit fits
     private static final float solarSystemMinDistanceRadii = 0.28f; // Closest the Solar System view can zoom in (about 0.3 au)
     private static final float solarSystemElevation = (float) Math.toRadians(70.0); // Camera tilt of the Solar System view
+    private static final float moonsViewElevation = 0.6f; // Camera tilt of the moons view
+    private static final float moonsViewSpan = 7.0f; // Camera distance of the moons view in distances of the farthest moon
     private static final float zoomOutPullLimit = 0.75f; // Accumulated pinch-out at Neptune's farthest zoom that opens the Solar System view
-    private static final float maxScale = 5.0f; // Maximum allowed zoom level
 
-    // Static constants - Picking
+    // Static constants - Picking and markers
     public static final int NO_BODY = -1; // Result of a pick that did not hit any body
+    public static final int MARKER_BELT = SolarSystemData.BODY_COUNT; // Marker slot of the asteroid belt label
+    public static final int MARKER_COMET = SolarSystemData.BODY_COUNT + 1; // Marker slot of the comet label
+    public static final int MARKER_MOON_FIRST = SolarSystemData.BODY_COUNT + 2; // Marker slot of the first major moon
+    public static final int MARKER_COUNT = MARKER_MOON_FIRST + SolarSystemData.MOON_COUNT; // Number of marker slots
+    private static final double BELT_LABEL_AU = 3.0; // Distance from the Sun of the point the belt label is attached to
 
     // Static constants - Timing
     private static final float MAX_FRAME_DELTA_SECONDS = 0.1f; // Largest time step simulated in a single frame
@@ -43,6 +50,13 @@ public class Renderer implements GLSurfaceView.Renderer {
     private static final float saturnRingTilt = 26.73f; // Saturn's axial tilt applied to the rings in degrees
     private static final float cloudDriftDegreesPerDay = 3.0f; // Cloud layer drift relative to Earth's surface per simulated day
     private static final float cloudAlpha = 0.5f; // Cloud layer transparency level
+    private static final float earthShellScale = 1.09f; // Earth atmosphere shell radius in Earth radii
+    private static final float venusCloudScale = 1.015f; // Venus cloud sphere radius in Venus radii
+    private static final float venusHazeScale = 1.06f; // Venus haze shell radius in Venus radii
+    private static final float venusCloudDriftDegreesPerDay = 90.0f; // Venus cloud drift per simulated day (the clouds circle the planet in four days)
+    private static final float[] EARTH_SHELL_COLOR = {0.353f, 0.627f, 1.0f}; // Earth atmosphere scattering color #5AA0FF
+    private static final float[] VENUS_HAZE_COLOR = {1.0f, 0.851f, 0.627f}; // Venus haze color #FFD9A0
+    private static final float[] TITAN_RIM_COLOR = {0.88f, 0.55f, 0.2f}; // Orange rim glow of Titan
 
     // Static constants - Orbit lines
     private static final int ORBIT_SEGMENTS = 180; // Number of segments for smooth orbit lines
@@ -51,6 +65,7 @@ public class Renderer implements GLSurfaceView.Renderer {
 
     // Final instance fields
     private final Context context; // Android context for loading resources
+    private final float density; // Screen density used to size points
     private final float[] mvpMatrix = new float[16]; // Model-view-projection transformation matrix
     private final float[] earthViewMatrix = new float[16]; // Camera view transformation matrix (the camera sits at the origin)
     private final float[] earthProjectionMatrix = new float[16]; // Perspective projection matrix
@@ -61,6 +76,7 @@ public class Renderer implements GLSurfaceView.Renderer {
 
     // Private instance variables - Core components
     private Sphere sphere; // Sphere geometry and shader manager
+    private SmallBodies smallBodies; // Asteroid belt and comet
 
     // Private instance variables - Textures
     private final int[] bodyTextures = new int[SolarSystemData.BODY_COUNT]; // Surface texture ID of every body
@@ -70,22 +86,39 @@ public class Renderer implements GLSurfaceView.Renderer {
     private int earthNormalTexture; // Earth normal map for surface detail ID
     private int earthNightTexture; // Earth night lights texture ID
     private int saturnRingTexture; // Saturn ring texture ID
+    private int venusCloudTexture; // Venus cloud layer texture ID
+
+    // Private instance variables - Layers (toggled from the layers panel)
+    private volatile boolean layerOrbits = true; // Whether orbit lines are drawn
+    private volatile boolean layerBelt = true; // Whether the asteroid belt is drawn
+    private volatile boolean layerComets = true; // Whether the comet is drawn
+    private volatile boolean layerMoons = false; // Whether the major moons are drawn in every view
+    private volatile boolean layerLabels = true; // Whether names are drawn next to the markers
+    private volatile boolean layerAtmosphere = true; // Whether Earth's atmosphere glow is drawn
+    private volatile boolean layerClouds = true; // Whether Earth's clouds are drawn
+    private volatile boolean layerCityLights = true; // Whether Earth's city lights are drawn
+    private volatile boolean venusCloudsVisible = true; // Whether Venus shows its cloud layer (false shows the surface)
 
     // Private instance variables - Simulation clock
     private double julianDate = SolarSystemData.julianDateFromMillis(System.currentTimeMillis()); // Simulated date as a Julian date (guarded by this)
     private volatile double timeRate = 1.0; // Simulated seconds per real second
 
     // Private instance variables - Positions (double precision, heliocentric, in render units)
-    private final double[][] bodyPositions = new double[SolarSystemData.TARGET_COUNT][3]; // Position of every body at the simulated date (the Solar System view stays at the Sun)
+    private final double[][] bodyPositions = new double[SolarSystemData.ALL_TARGET_COUNT][3]; // Position of every target at the simulated date (the Solar System view stays at the Sun)
+    private final double[] cometPosition = new double[3]; // Position of Halley's Comet
+    private final double[] beltLabelPosition = new double[3]; // Position the asteroid belt label is attached to
     private final double[] cameraTargetPosition = new double[3]; // Position the camera looks at (interpolated during transitions)
     private final double[] cameraEyePosition = new double[3]; // Position of the camera
+    private final float[] cameraEyeFloat = new float[3]; // Position of the camera as floats for shaders
     private final double[] scratchPosition = new double[3]; // Reusable position for orbit points
     private final double[] scratchOffset = new double[3]; // Reusable offset for the Moon
 
     // Private instance variables - Camera
     private volatile float cameraAzimuth = (float) Math.PI; // Camera horizontal rotation angle
     private volatile float cameraElevation = 0.0f; // Camera vertical tilt angle
-    private volatile int cameraTarget = SolarSystemData.EARTH; // Current camera focus: 0=Sun, 1=Mercury, 2=Venus, 3=Earth, 4=Moon, 5=Mars, 6=Jupiter, 7=Saturn, 8=Uranus, 9=Neptune, 10=Solar System
+    private volatile int cameraTarget = SolarSystemData.EARTH; // Current camera focus: 0=Sun, 1=Mercury, 2=Venus, 3=Earth, 4=Moon, 5=Mars, 6=Jupiter, 7=Saturn, 8=Uranus, 9=Neptune, 10=Solar System, 11 and above=major moons
+    private volatile int moonsViewPlanet = NO_BODY; // Planet whose moons are framed, or NO_BODY
+    private volatile int highlightedTarget = NO_BODY; // Moon that was just tapped and is being flown to
     private float zoomScale = 1.0f; // Current zoom level multiplier
     private float zoomOutPull = 1.0f; // Accumulated pinch-out past the farthest zoom of Neptune
     private float nearPlane = 0.1f; // Near clipping plane distance of the current frame
@@ -104,11 +137,13 @@ public class Renderer implements GLSurfaceView.Renderer {
 
     // Final instance fields - Scratch arrays
     private final float[] scratchMatrix = new float[16]; // Reusable matrix to avoid per-frame allocations
+    private final float[] shellMatrix = new float[16]; // Reusable model matrix for atmosphere shells
     private final float[] ringModelScratch = new float[16]; // Reusable model matrix for Saturn's rings
     private final float[] lightDirection = new float[3]; // Direction of sunlight (from Sun to the body being drawn)
     private final float[] lightColor = new float[]{1.2f, 1.1f, 0.9f}; // Color of sunlight (warm white)
     private final float[] relativePosition = new float[4]; // Reusable position of a body relative to the camera
     private final float[] clipPosition = new float[4]; // Reusable clip space position of a body
+    private final float[] tintColor = new float[3]; // Reusable tint color of a moon
 
     // Private instance variables - FPS tracking
     private long lastFrameNanos = 0; // Timestamp of the previous frame (0 = no frame rendered yet)
@@ -154,8 +189,11 @@ public class Renderer implements GLSurfaceView.Renderer {
         return Sphere.TRIANGLES_PER_SPHERE * 11 + Sphere.RING_TRIANGLES;
     }
 
-    // Get the name of a body
+    // Get the name of a camera target
     public String getBodyName(int body) {
+        if (body >= SolarSystemData.MOON_FIRST) {
+            return context.getString(PlanetData.MOON_NAME_RESOURCES[body - SolarSystemData.MOON_FIRST]);
+        }
         int nameResource = switch (body) {
             case SolarSystemData.SUN -> R.string.sun_name;
             case SolarSystemData.MERCURY -> R.string.mercury_name;
@@ -182,50 +220,19 @@ public class Renderer implements GLSurfaceView.Renderer {
         return cameraTarget;
     }
 
-    // Whether the camera is currently flying between targets
-    public boolean isTransitioning() {
-        return isTransitioning;
-    }
-
-    // Find the body under a screen position, using at least the given touch radius in pixels (call on the GL thread)
-    public int pickBody(float x, float y, float minRadiusPx) {
-        float[] markers = markerSnapshot;
-        int best = NO_BODY;
-        float bestDistance = Float.MAX_VALUE;
-        for (int body = 0; body < SolarSystemData.BODY_COUNT; body++) {
-            float bodyX;
-            float bodyY;
-            float bodyRadius;
-            if (body == cameraTarget) {
-                bodyX = targetScreenX;
-                bodyY = targetScreenY;
-                bodyRadius = targetScreenRadius;
-            } else if (markers[body * 4 + 3] != 0.0f) {
-                bodyX = markers[body * 4];
-                bodyY = markers[body * 4 + 1];
-                bodyRadius = markers[body * 4 + 2];
-            } else {
-                continue;
-            }
-            float distance = (float) Math.hypot(x - bodyX, y - bodyY);
-            if (distance <= Math.max(minRadiusPx, bodyRadius) && distance < bestDistance) {
-                best = body;
-                bestDistance = distance;
-            }
-        }
-        return best;
-    }
-
-    // Fly the camera to a body with the same transition and blur as swiping
-    public synchronized void flyTo(int target) {
-        if (isTransitioning || target == cameraTarget) return;
-        zoomScale = 1.0f;
-        startTransition(target);
-    }
-
     // Get the camera vertical tilt angle
     public float getCameraElevation() {
         return cameraElevation;
+    }
+
+    // Get the camera horizontal rotation angle
+    public float getCameraAzimuth() {
+        return cameraAzimuth;
+    }
+
+    // Whether the camera is currently flying between targets
+    public boolean isTransitioning() {
+        return isTransitioning;
     }
 
     public float getFps() {
@@ -252,9 +259,133 @@ public class Renderer implements GLSurfaceView.Renderer {
         this.timeRate = timeRate;
     }
 
-    // Get the marker data of the latest frame: x, y, apparent radius in pixels and visibility for every body
+    // Whether the simulation clock is paused
+    public boolean isPaused() {
+        return isPaused;
+    }
+
+    // Set whether the orbit lines are drawn
+    public void setLayerOrbits(boolean visible) {
+        layerOrbits = visible;
+    }
+
+    // Set whether the asteroid belt is drawn
+    public void setLayerBelt(boolean visible) {
+        layerBelt = visible;
+    }
+
+    // Set whether the comet is drawn
+    public void setLayerComets(boolean visible) {
+        layerComets = visible;
+    }
+
+    // Set whether the major moons are drawn in every view
+    public void setLayerMoons(boolean visible) {
+        layerMoons = visible;
+    }
+
+    // Set whether names are drawn next to the markers
+    public void setLayerLabels(boolean visible) {
+        layerLabels = visible;
+    }
+
+    // Whether names are drawn next to the markers
+    public boolean isLabelsVisible() {
+        return layerLabels;
+    }
+
+    // Set whether Earth's atmosphere glow is drawn
+    public void setLayerAtmosphere(boolean visible) {
+        layerAtmosphere = visible;
+    }
+
+    // Set whether Earth's clouds are drawn
+    public void setLayerClouds(boolean visible) {
+        layerClouds = visible;
+    }
+
+    // Set whether Earth's city lights are drawn
+    public void setLayerCityLights(boolean visible) {
+        layerCityLights = visible;
+    }
+
+    // Set whether Venus shows its cloud layer or its surface
+    public void setVenusCloudsVisible(boolean visible) {
+        venusCloudsVisible = visible;
+    }
+
+    // Get the planet whose moons are framed, or NO_BODY
+    public int getMoonsViewPlanet() {
+        return moonsViewPlanet;
+    }
+
+    // Frame a planet together with its major moons, or leave the moons view when given NO_BODY
+    public synchronized void setMoonsView(int planet) {
+        if (planet != NO_BODY && SolarSystemData.moonCountOf(planet) > 0) {
+            moonsViewPlanet = planet;
+            cameraElevation = moonsViewElevation;
+        } else {
+            moonsViewPlanet = NO_BODY;
+            cameraElevation = 0.0f;
+        }
+        zoomScale = 1.0f;
+    }
+
+    // Get the marker data of the latest frame: x, y, apparent radius in pixels and visibility for every marker slot, then the highlighted slot
     public float[] getMarkers() {
         return markerSnapshot;
+    }
+
+    // Find the body under a screen position, using at least the given touch radius in pixels (call on the GL thread)
+    public int pickBody(float x, float y, float minRadiusPx) {
+        float[] markers = markerSnapshot;
+        int best = NO_BODY;
+        float bestDistance = Float.MAX_VALUE;
+        for (int slot = 0; slot < MARKER_COUNT; slot++) {
+            int target = targetOfSlot(slot);
+            if (target == NO_BODY) continue;
+
+            float bodyX;
+            float bodyY;
+            float bodyRadius;
+            if (target == cameraTarget) {
+                bodyX = targetScreenX;
+                bodyY = targetScreenY;
+                bodyRadius = targetScreenRadius;
+            } else if (markers[slot * 4 + 3] != 0.0f) {
+                bodyX = markers[slot * 4];
+                bodyY = markers[slot * 4 + 1];
+                bodyRadius = markers[slot * 4 + 2];
+            } else {
+                continue;
+            }
+            float distance = (float) Math.hypot(x - bodyX, y - bodyY);
+            if (distance <= Math.max(minRadiusPx, bodyRadius) && distance < bestDistance) {
+                best = target;
+                bestDistance = distance;
+            }
+        }
+        return best;
+    }
+
+    // Get the camera target a marker slot stands for, or NO_BODY for the belt and comet labels
+    private static int targetOfSlot(int slot) {
+        if (slot < SolarSystemData.BODY_COUNT) return slot;
+        if (slot >= MARKER_MOON_FIRST) return SolarSystemData.MOON_FIRST + slot - MARKER_MOON_FIRST;
+        return NO_BODY;
+    }
+
+    // Get the marker slot of a camera target
+    private static int slotOfTarget(int target) {
+        return target >= SolarSystemData.MOON_FIRST ? MARKER_MOON_FIRST + target - SolarSystemData.MOON_FIRST : target;
+    }
+
+    // Fly the camera to a body with the same transition and blur as swiping
+    public synchronized void flyTo(int target) {
+        if (isTransitioning || target == cameraTarget) return;
+        zoomScale = 1.0f;
+        highlightedTarget = target >= SolarSystemData.MOON_FIRST ? target : NO_BODY;
+        startTransition(target);
     }
 
     // Static constants - Transitions
@@ -263,7 +394,7 @@ public class Renderer implements GLSurfaceView.Renderer {
     // Final instance fields - Transitions and markers
     private final double[] transitionStartPos = new double[3]; // Camera target position at start of transition
     private double transitionStartRadius; // Radius of the camera target at start of transition
-    private final float[][] markerBuffers = new float[2][SolarSystemData.BODY_COUNT * 4]; // Marker data being written and the last published one
+    private final float[][] markerBuffers = new float[2][MARKER_COUNT * 4 + 1]; // Marker data being written and the last published one
     private volatile float[] markerSnapshot = markerBuffers[0]; // Marker data of the latest completed frame
     private int markerWriteIndex = 1; // Index of the marker buffer being written
 
@@ -292,6 +423,7 @@ public class Renderer implements GLSurfaceView.Renderer {
     // Initialize the renderer with context and set up identity matrices
     public Renderer(Context context) {
         this.context = context;
+        this.density = context.getResources().getDisplayMetrics().density;
         Matrix.setIdentityM(modelMatrix, 0);
         Matrix.setIdentityM(rotationMatrix, 0);
         Matrix.setIdentityM(earthProjectionMatrix, 0);
@@ -302,11 +434,6 @@ public class Renderer implements GLSurfaceView.Renderer {
         // Start with the camera a quarter turn away from the Sun so Earth shows its day side with a terminator
         double[] earthPosition = bodyPositions[SolarSystemData.EARTH];
         cameraAzimuth = normalizeAzimuth((float) (Math.atan2(-earthPosition[0], -earthPosition[2]) - Math.PI / 2.0));
-    }
-
-    // Get the camera horizontal rotation angle
-    public float getCameraAzimuth() {
-        return cameraAzimuth;
     }
 
     // Render a single frame: advance the simulation, handle transitions, and draw all objects
@@ -349,9 +476,19 @@ public class Renderer implements GLSurfaceView.Renderer {
         // Draw orbit path for the selected object
         drawOrbitPaths();
 
-        // Draw the Sun and all planets in order from the Sun, the Moon right after Earth
+        // Draw the Sun and all planets in order from the Sun, the Moon right after Earth, then the major moons
         for (int body = 0; body < SolarSystemData.BODY_COUNT; body++) {
             drawBody(body);
+        }
+        for (int moon = 0; moon < SolarSystemData.MOON_COUNT; moon++) {
+            if (isMoonVisible(moon)) {
+                drawMajorMoon(moon);
+            }
+        }
+
+        // The asteroid belt and the comet only show in the Solar System view
+        if (cameraTarget == SolarSystemData.SOLAR_SYSTEM) {
+            drawSmallBodies();
         }
 
         updateMarkers();
@@ -371,6 +508,8 @@ public class Renderer implements GLSurfaceView.Renderer {
 
         sphere = new Sphere();
         sphere.init();
+        smallBodies = new SmallBodies();
+        smallBodies.init();
 
         bodyTextures[SolarSystemData.SUN] = TextureHelper.loadTexture(context, R.drawable.tex_sun);
         bodyTextures[SolarSystemData.MERCURY] = TextureHelper.loadTexture(context, R.drawable.tex_mercury);
@@ -388,6 +527,7 @@ public class Renderer implements GLSurfaceView.Renderer {
         earthNormalTexture = TextureHelper.loadTexture(context, R.drawable.map_earth_normal);
         earthNightTexture = TextureHelper.loadTexture(context, R.drawable.tex_earth_night);
         saturnRingTexture = TextureHelper.loadTexture(context, R.drawable.tex_saturn_ring_alpha);
+        venusCloudTexture = TextureHelper.loadTexture(context, R.drawable.tex_venus_atmosphere);
 
         initOrbitRendering();
         initBlurPass();
@@ -468,6 +608,16 @@ public class Renderer implements GLSurfaceView.Renderer {
                 for (int axis = 0; axis < 3; axis++) {
                     scratchPosition[axis] += bodyPositions[SolarSystemData.EARTH][axis];
                 }
+            } else if (body >= SolarSystemData.MOON_FIRST) {
+                // A major moon's orbit is a circle around its planet
+                int moon = body - SolarSystemData.MOON_FIRST;
+                double[] parent = bodyPositions[SolarSystemData.MOON_PARENT[moon]];
+                double distance = SolarSystemData.MOON_DISTANCE_KM[moon] / SolarSystemData.KM_PER_UNIT;
+                double tilt = Math.toRadians(planetTiltDegrees(SolarSystemData.MOON_PARENT[moon]));
+                double flatX = distance * Math.cos(angle);
+                scratchPosition[0] = parent[0] + flatX * Math.cos(tilt);
+                scratchPosition[1] = parent[1] + flatX * Math.sin(tilt);
+                scratchPosition[2] = parent[2] - distance * Math.sin(angle);
             } else {
                 SolarSystemData.orbitPoint(body, julianDate, angle, scratchPosition);
                 if (body == SolarSystemData.EARTH) {
@@ -485,10 +635,20 @@ public class Renderer implements GLSurfaceView.Renderer {
         orbitBuffer.position(0);
     }
 
+    // Get the tilt of a planet's equator in degrees, which its moons' orbits follow
+    private static double planetTiltDegrees(int planet) {
+        return switch (planet) {
+            case SolarSystemData.MARS -> 25.19;
+            case SolarSystemData.JUPITER -> 3.13;
+            case SolarSystemData.SATURN -> 26.73;
+            default -> 0.0;
+        };
+    }
+
     // Draw orbit paths for the selected object, or all planets in the Solar System view
     private void drawOrbitPaths() {
         // Sun (cameraTarget == 0) has no orbit - it's at the center
-        if (cameraTarget == SolarSystemData.SUN) return;
+        if (!layerOrbits || cameraTarget == SolarSystemData.SUN) return;
 
         GLES32.glUseProgram(orbitProgram);
         GLES32.glDisable(GLES32.GL_DEPTH_TEST); // Draw orbits on top
@@ -502,6 +662,15 @@ public class Renderer implements GLSurfaceView.Renderer {
             for (int body = SolarSystemData.MERCURY; body <= SolarSystemData.NEPTUNE; body++) {
                 if (body != SolarSystemData.MOON) {
                     drawOrbit(body);
+                }
+            }
+        } else if (moonsViewPlanet != NO_BODY) {
+            // The moons view shows the orbits of the framed moons
+            GLES32.glLineWidth(1.0f);
+            GLES32.glUniform1f(orbitAlphaHandler, SYSTEM_ORBIT_ALPHA);
+            for (int moon = 0; moon < SolarSystemData.MOON_COUNT; moon++) {
+                if (SolarSystemData.MOON_PARENT[moon] == moonsViewPlanet) {
+                    drawOrbit(SolarSystemData.MOON_FIRST + moon);
                 }
             }
         } else {
@@ -536,6 +705,11 @@ public class Renderer implements GLSurfaceView.Renderer {
         isPaused = !isPaused;
     }
 
+    // Set the pause state of the simulation clock
+    public synchronized void setPaused(boolean paused) {
+        isPaused = paused;
+    }
+
     // Advance the simulation clock by the elapsed real time and place every body at the simulated date
     private void updateSimulation(float deltaSeconds) {
         synchronized (this) {
@@ -546,11 +720,28 @@ public class Renderer implements GLSurfaceView.Renderer {
         updatePositions();
     }
 
-    // Place every body at the simulated date
+    // Place every body, the major moons and the small bodies at the simulated date
     private void updatePositions() {
-        for (int body = 0; body < SolarSystemData.BODY_COUNT; body++) {
-            SolarSystemData.position(body, julianDate, bodyPositions[body]);
+        double date;
+        synchronized (this) {
+            date = julianDate;
         }
+        for (int body = 0; body < SolarSystemData.BODY_COUNT; body++) {
+            SolarSystemData.position(body, date, bodyPositions[body]);
+        }
+        for (int moon = 0; moon < SolarSystemData.MOON_COUNT; moon++) {
+            SolarSystemData.moonPosition(SolarSystemData.MOON_FIRST + moon, date, bodyPositions[SolarSystemData.MOON_FIRST + moon]);
+        }
+        SolarSystemData.cometPosition(date, cometPosition);
+        beltLabelPosition[0] = BELT_LABEL_AU * SolarSystemData.UNITS_PER_AU * Math.cos(Math.toRadians(100.0));
+        beltLabelPosition[1] = 0.0;
+        beltLabelPosition[2] = -BELT_LABEL_AU * SolarSystemData.UNITS_PER_AU * Math.sin(Math.toRadians(100.0));
+    }
+
+    // Whether a major moon is drawn: the layer is on, its planet's moons are framed, or it is the camera target
+    private boolean isMoonVisible(int moon) {
+        return layerMoons || moonsViewPlanet == SolarSystemData.MOON_PARENT[moon]
+                || cameraTarget == SolarSystemData.MOON_FIRST + moon;
     }
 
     // Get how many radii of the target the camera must stay away from it
@@ -564,10 +755,18 @@ public class Renderer implements GLSurfaceView.Renderer {
         return target == SolarSystemData.SOLAR_SYSTEM ? solarSystemMinScale : minScale;
     }
 
+    // Get the size the camera frames for a target: its radius, or a size that fits all moons while the moons view is on
+    private double getFocusRadius(int target) {
+        if (target == moonsViewPlanet && target < SolarSystemData.BODY_COUNT) {
+            return moonsViewSpan * SolarSystemData.farthestMoonUnits(target) / baseCameraDistance;
+        }
+        return SolarSystemData.radiusUnits(target);
+    }
+
     // Place the camera at the origin and build the view and projection matrices for this frame
     private void updateCamera() {
         // Calculate camera target based on current focus, interpolating during transitions
-        double focusRadius = SolarSystemData.radiusUnits(cameraTarget);
+        double focusRadius = getFocusRadius(cameraTarget);
         double[] endPos = bodyPositions[cameraTarget];
         if (isTransitioning) {
             float t = transitionProgress;
@@ -598,6 +797,9 @@ public class Renderer implements GLSurfaceView.Renderer {
         cameraEyePosition[0] = cameraTargetPosition[0] + offsetX;
         cameraEyePosition[1] = cameraTargetPosition[1] + offsetY;
         cameraEyePosition[2] = cameraTargetPosition[2] + offsetZ;
+        for (int axis = 0; axis < 3; axis++) {
+            cameraEyeFloat[axis] = (float) cameraEyePosition[axis];
+        }
 
         // Everything is drawn relative to the camera, so the camera sits at the origin and looks back at the target
         Matrix.setLookAtM(earthViewMatrix, 0,
@@ -606,7 +808,8 @@ public class Renderer implements GLSurfaceView.Renderer {
                 0.0f, 1.0f, 0.0f);
 
         // Pick the depth range of this frame: just in front of the target surface to just beyond the farthest body
-        double surfaceGap = Math.max(cameraDistance - focusRadius, focusRadius * 0.05);
+        double targetRadius = SolarSystemData.radiusUnits(cameraTarget);
+        double surfaceGap = Math.max(cameraDistance - targetRadius, targetRadius * 0.05);
         double farthest = 0.0;
         for (int body = 0; body < SolarSystemData.BODY_COUNT; body++) {
             double dx = bodyPositions[body][0] - cameraEyePosition[0];
@@ -622,25 +825,33 @@ public class Renderer implements GLSurfaceView.Renderer {
         Matrix.multiplyMM(viewProjMatrix, 0, earthProjectionMatrix, 0, earthViewMatrix, 0);
     }
 
-    // Get the position of a body relative to the camera as a float vector
-    private void setRelativePosition(int body) {
-        relativePosition[0] = (float) (bodyPositions[body][0] - cameraEyePosition[0]);
-        relativePosition[1] = (float) (bodyPositions[body][1] - cameraEyePosition[1]);
-        relativePosition[2] = (float) (bodyPositions[body][2] - cameraEyePosition[2]);
+    // Get the position of a target relative to the camera as a float vector
+    private void setRelativePosition(int target) {
+        relativePosition[0] = (float) (bodyPositions[target][0] - cameraEyePosition[0]);
+        relativePosition[1] = (float) (bodyPositions[target][1] - cameraEyePosition[1]);
+        relativePosition[2] = (float) (bodyPositions[target][2] - cameraEyePosition[2]);
         relativePosition[3] = 1.0f;
     }
 
-    // Calculate the light direction from the Sun to a body into the shared light direction
-    private void updateLightDirection(int body) {
-        double x = bodyPositions[body][0];
-        double y = bodyPositions[body][1];
-        double z = bodyPositions[body][2];
+    // Calculate the light direction from the Sun to a target into the shared light direction
+    private void updateLightDirection(int target) {
+        double x = bodyPositions[target][0];
+        double y = bodyPositions[target][1];
+        double z = bodyPositions[target][2];
         double length = Math.sqrt(x * x + y * y + z * z);
         if (length > 0.001) {
             lightDirection[0] = (float) (x / length);
             lightDirection[1] = (float) (y / length);
             lightDirection[2] = (float) (z / length);
         }
+    }
+
+    // Build the rotation that keeps the center face of a body that is locked to its orbit pointing at its parent
+    private void setLockedRotation(int body, int parent) {
+        double towardParentX = bodyPositions[parent][0] - bodyPositions[body][0];
+        double towardParentZ = bodyPositions[parent][2] - bodyPositions[body][2];
+        float lockDegrees = (float) Math.toDegrees(Math.atan2(towardParentZ, -towardParentX));
+        Matrix.setRotateM(rotationMatrix, 0, lockDegrees, 0.0f, 1.0f, 0.0f);
     }
 
     // Build the spin matrix of a body at the simulated date
@@ -652,10 +863,7 @@ public class Renderer implements GLSurfaceView.Renderer {
             Matrix.multiplyMM(rotationMatrix, 0, tiltMatrix, 0, scratchMatrix, 0);
         } else if (body == SolarSystemData.MOON) {
             // The Moon is locked to its orbit, so its center face always points at Earth
-            double towardEarthX = bodyPositions[SolarSystemData.EARTH][0] - bodyPositions[body][0];
-            double towardEarthZ = bodyPositions[SolarSystemData.EARTH][2] - bodyPositions[body][2];
-            float lockDegrees = (float) Math.toDegrees(Math.atan2(towardEarthZ, -towardEarthX));
-            Matrix.setRotateM(rotationMatrix, 0, lockDegrees, 0.0f, 1.0f, 0.0f);
+            setLockedRotation(body, SolarSystemData.EARTH);
         } else {
             Matrix.setRotateM(rotationMatrix, 0, SolarSystemData.spinDegrees(body, julianDate), 0.0f, 1.0f, 0.0f);
         }
@@ -681,18 +889,69 @@ public class Renderer implements GLSurfaceView.Renderer {
             float glowIntensity = 0.5f + (float) (Math.sin(System.currentTimeMillis() / 1000.0) * 0.2);
             sphere.drawSun(bodyTextures[body], mvpMatrix, glowIntensity);
         } else if (body == SolarSystemData.EARTH) {
-            // Draw the Earth with specular, normal maps, and lighting
+            // Draw the Earth with specular, normal maps, and lighting, honoring the layer toggles
             float cloudRotationDegrees = (float) (((julianDate - SolarSystemData.J2000) * cloudDriftDegreesPerDay) % 360.0);
             sphere.drawEarth(bodyTextures[body], earthNightTexture, cloudTexture, earthSpecularTexture, earthNormalTexture,
-                    cloudRotationDegrees, cloudAlpha, mvpMatrix, tempMatrix,
-                    lightDirection, lightColor);
+                    cloudRotationDegrees, layerClouds ? cloudAlpha : 0.0f, mvpMatrix, tempMatrix,
+                    lightDirection, lightColor, layerAtmosphere ? 1.0f : 0.0f, layerCityLights ? 1.0f : 0.0f);
+            if (layerAtmosphere) {
+                drawShell(radius * earthShellScale, EARTH_SHELL_COLOR, 1.6f);
+            }
         } else {
             sphere.drawPlanet(bodyTextures[body], mvpMatrix, tempMatrix, lightDirection, lightColor);
         }
 
+        if (body == SolarSystemData.VENUS && venusCloudsVisible) {
+            drawVenusClouds(radius);
+        }
         if (body == SolarSystemData.SATURN) {
             drawSaturnRings(radius);
         }
+    }
+
+    // Draw an additive atmosphere shell around the body that was just drawn (its position is still in the relative position)
+    private void drawShell(float shellRadius, float[] color, float strength) {
+        Matrix.setIdentityM(shellMatrix, 0);
+        Matrix.translateM(shellMatrix, 0, relativePosition[0], relativePosition[1], relativePosition[2]);
+        Matrix.scaleM(shellMatrix, 0, shellRadius, shellRadius, shellRadius);
+        Matrix.multiplyMM(mvpMatrix, 0, viewProjMatrix, 0, shellMatrix, 0);
+        sphere.drawShell(mvpMatrix, shellMatrix, lightDirection, color, strength);
+    }
+
+    // Draw Venus's drifting cloud sphere and pale yellow haze over the surface
+    private void drawVenusClouds(float venusRadius) {
+        float drift = (float) (((julianDate - SolarSystemData.J2000) * venusCloudDriftDegreesPerDay) % 360.0);
+        float cloudRadius = venusRadius * venusCloudScale;
+        Matrix.setIdentityM(modelMatrix, 0);
+        Matrix.translateM(modelMatrix, 0, relativePosition[0], relativePosition[1], relativePosition[2]);
+        Matrix.scaleM(modelMatrix, 0, cloudRadius, cloudRadius, cloudRadius);
+        Matrix.setRotateM(rotationMatrix, 0, drift, 0.0f, 1.0f, 0.0f);
+        Matrix.multiplyMM(scratchMatrix, 0, modelMatrix, 0, rotationMatrix, 0);
+        Matrix.multiplyMM(mvpMatrix, 0, viewProjMatrix, 0, scratchMatrix, 0);
+        sphere.drawPlanet(venusCloudTexture, mvpMatrix, scratchMatrix, lightDirection, lightColor);
+        drawShell(venusRadius * venusHazeScale, VENUS_HAZE_COLOR, 1.0f);
+    }
+
+    // Draw one major moon: a tinted copy of the Moon texture, lumpy for the small irregular moons
+    private void drawMajorMoon(int moon) {
+        int target = SolarSystemData.MOON_FIRST + moon;
+        setRelativePosition(target);
+        float radius = (float) SolarSystemData.radiusUnits(target);
+        Matrix.setIdentityM(modelMatrix, 0);
+        Matrix.translateM(modelMatrix, 0, relativePosition[0], relativePosition[1], relativePosition[2]);
+        Matrix.scaleM(modelMatrix, 0, radius, radius, radius);
+        setLockedRotation(target, SolarSystemData.MOON_PARENT[moon]);
+        Matrix.multiplyMM(scratchMatrix, 0, modelMatrix, 0, rotationMatrix, 0);
+        Matrix.multiplyMM(mvpMatrix, 0, viewProjMatrix, 0, scratchMatrix, 0);
+        updateLightDirection(target);
+
+        int color = SolarSystemData.MOON_TINT[moon];
+        tintColor[0] = ((color >> 16) & 0xFF) / 255.0f;
+        tintColor[1] = ((color >> 8) & 0xFF) / 255.0f;
+        tintColor[2] = (color & 0xFF) / 255.0f;
+        boolean titan = SolarSystemData.MOON_PARENT[moon] == SolarSystemData.SATURN;
+        sphere.drawPlanet(bodyTextures[SolarSystemData.MOON], mvpMatrix, scratchMatrix, lightDirection, lightColor,
+                tintColor, TITAN_RIM_COLOR, titan ? 1.4f : 0.0f, moon >= 5);
     }
 
     // Draw Saturn's rings around its current position with the proper tilt
@@ -705,6 +964,34 @@ public class Renderer implements GLSurfaceView.Renderer {
         float ringRadius = saturnRadius * saturnRingScale;
         Matrix.scaleM(ringModelMatrix, 0, ringRadius, ringRadius * 0.01f, ringRadius); // Flatten rings
         sphere.drawRings(saturnRingTexture, viewProjMatrix, ringModelMatrix);
+    }
+
+    // Draw the asteroid belt and Halley's Comet with its tails, honoring the layer toggles
+    private void drawSmallBodies() {
+        if (layerBelt) {
+            smallBodies.drawBelt(viewProjMatrix, cameraEyeFloat, (float) (julianDate - SolarSystemData.J2000), density);
+        }
+        if (layerComets) {
+            float strength = smallBodies.updateComet(julianDate, cometPosition);
+            smallBodies.drawComet(viewProjMatrix, cameraEyePosition, julianDate, strength, density);
+        }
+    }
+
+    // Project a world position to the screen into one marker slot, returns false when it is behind the camera
+    private boolean writeMarker(float[] markers, int slot, double x, double y, double z, double radiusUnits, float projectionScale) {
+        relativePosition[0] = (float) (x - cameraEyePosition[0]);
+        relativePosition[1] = (float) (y - cameraEyePosition[1]);
+        relativePosition[2] = (float) (z - cameraEyePosition[2]);
+        relativePosition[3] = 1.0f;
+        Matrix.multiplyMV(clipPosition, 0, viewProjMatrix, 0, relativePosition, 0);
+        if (clipPosition[3] <= 0.0f) return false;
+
+        int base = slot * 4;
+        markers[base] = (clipPosition[0] / clipPosition[3] * 0.5f + 0.5f) * surfaceWidth;
+        markers[base + 1] = (0.5f - clipPosition[1] / clipPosition[3] * 0.5f) * surfaceHeight;
+        markers[base + 2] = (float) radiusUnits * projectionScale / clipPosition[3];
+        markers[base + 3] = 1.0f;
+        return true;
     }
 
     // Publish where every other body appears on screen so the marker overlay can draw rings and names
@@ -724,27 +1011,37 @@ public class Renderer implements GLSurfaceView.Renderer {
         targetScreenY = targetY;
         targetScreenRadius = targetRadius;
 
-        for (int body = 0; body < SolarSystemData.BODY_COUNT; body++) {
-            int base = body * 4;
-            markers[base + 3] = 0.0f;
-            if (body == cameraTarget) continue;
+        for (int slot = 0; slot < MARKER_COUNT; slot++) {
+            markers[slot * 4 + 3] = 0.0f;
+            int target = targetOfSlot(slot);
+            if (target == cameraTarget) continue;
+
+            if (target == NO_BODY) {
+                // The belt and comet labels only show in the Solar System view
+                if (cameraTarget != SolarSystemData.SOLAR_SYSTEM) continue;
+                if (slot == MARKER_BELT && layerBelt) {
+                    writeMarker(markers, slot, beltLabelPosition[0], beltLabelPosition[1], beltLabelPosition[2], 0.0, projectionScale);
+                } else if (slot == MARKER_COMET && layerComets) {
+                    writeMarker(markers, slot, cometPosition[0], cometPosition[1], cometPosition[2], 0.0, projectionScale);
+                }
+                continue;
+            }
+
             // The Moon sits on top of Earth in the Solar System view, so only its planet is marked
-            if (body == SolarSystemData.MOON && cameraTarget == SolarSystemData.SOLAR_SYSTEM) continue;
+            if (target == SolarSystemData.MOON && cameraTarget == SolarSystemData.SOLAR_SYSTEM) continue;
+            // Major moons are only marked when they are drawn, and never in the Solar System view where they sit on their planets
+            if (target >= SolarSystemData.MOON_FIRST && (cameraTarget == SolarSystemData.SOLAR_SYSTEM
+                    || !isMoonVisible(target - SolarSystemData.MOON_FIRST))) continue;
 
-            setRelativePosition(body);
-            Matrix.multiplyMV(clipPosition, 0, viewProjMatrix, 0, relativePosition, 0);
-            if (clipPosition[3] <= 0.0f) continue;
-
-            float ndcX = clipPosition[0] / clipPosition[3];
-            float ndcY = clipPosition[1] / clipPosition[3];
-            markers[base] = (ndcX * 0.5f + 0.5f) * surfaceWidth;
-            markers[base + 1] = (0.5f - ndcY * 0.5f) * surfaceHeight;
+            if (!writeMarker(markers, slot, bodyPositions[target][0], bodyPositions[target][1], bodyPositions[target][2],
+                    SolarSystemData.radiusUnits(target), projectionScale)) continue;
 
             // A body behind the focused body is hidden by it
-            if (clipPosition[3] > targetDepth && Math.hypot(markers[base] - targetX, markers[base + 1] - targetY) < targetRadius) continue;
-            markers[base + 2] = (float) SolarSystemData.radiusUnits(body) * projectionScale / clipPosition[3];
-            markers[base + 3] = 1.0f;
+            if (clipPosition[3] > targetDepth && Math.hypot(markers[slot * 4] - targetX, markers[slot * 4 + 1] - targetY) < targetRadius) {
+                markers[slot * 4 + 3] = 0.0f;
+            }
         }
+        markers[MARKER_COUNT * 4] = highlightedTarget == NO_BODY ? -1.0f : slotOfTarget(highlightedTarget);
         markerSnapshot = markers;
         markerWriteIndex = 1 - markerWriteIndex;
     }
@@ -787,12 +1084,16 @@ public class Renderer implements GLSurfaceView.Renderer {
     // Cycle camera target through all celestial bodies: Sun → Mercury → Venus → Earth → Moon → Mars → Jupiter → Saturn → Uranus → Neptune → Solar System → Sun
     public synchronized void cycleCameraTarget(boolean swipeLeft) {
         if (!isTransitioning) {
+            // From a major moon the cycle continues from its planet
+            int current = cameraTarget >= SolarSystemData.MOON_FIRST
+                    ? SolarSystemData.MOON_PARENT[cameraTarget - SolarSystemData.MOON_FIRST] : cameraTarget;
+            highlightedTarget = NO_BODY;
             if (swipeLeft) {
                 // Swipe left: forward through all planets
-                startTransition((cameraTarget + 1) % SolarSystemData.TARGET_COUNT);
+                startTransition((current + 1) % SolarSystemData.TARGET_COUNT);
             } else {
                 // Swipe right: backward through all planets
-                startTransition((cameraTarget + SolarSystemData.TARGET_COUNT - 1) % SolarSystemData.TARGET_COUNT);
+                startTransition((current + SolarSystemData.TARGET_COUNT - 1) % SolarSystemData.TARGET_COUNT);
             }
         }
     }
@@ -801,11 +1102,19 @@ public class Renderer implements GLSurfaceView.Renderer {
     private void startTransition(int newTarget) {
         // Store the current camera target position as the start of transition
         System.arraycopy(bodyPositions[cameraTarget], 0, transitionStartPos, 0, 3);
-        transitionStartRadius = SolarSystemData.radiusUnits(cameraTarget);
+        transitionStartRadius = getFocusRadius(cameraTarget);
 
         isTransitioning = true;
         int previousTarget = cameraTarget;
         cameraTarget = newTarget;
+
+        // Leaving a planet and its moons ends the moons view
+        if (moonsViewPlanet != NO_BODY && newTarget != moonsViewPlanet
+                && !(newTarget >= SolarSystemData.MOON_FIRST && SolarSystemData.MOON_PARENT[newTarget - SolarSystemData.MOON_FIRST] == moonsViewPlanet)) {
+            moonsViewPlanet = NO_BODY;
+            cameraElevation = 0.0f;
+            zoomScale = 1.0f;
+        }
 
         // The Solar System view looks down at the orbits, every other view looks from the side
         if (cameraTarget == SolarSystemData.SOLAR_SYSTEM) {
@@ -825,6 +1134,7 @@ public class Renderer implements GLSurfaceView.Renderer {
             transitionProgress = 1.0f;
             isTransitioning = false;
             motionBlurIntensity = 0.0f;
+            highlightedTarget = NO_BODY;
         } else {
             transitionProgress = newProgress;
             motionBlurIntensity = (float) Math.sin(transitionProgress * Math.PI) * 1.2f;
