@@ -56,6 +56,10 @@
     <string name="speed_live">Live</string>
     <string name="time_status">%1$s · %2$s speed</string>
     <string name="paused">paused</string>
+    <string name="utc">UTC</string>
+    <string name="time_rewind">Rewind</string>
+    <string name="time_play_pause">Play or pause</string>
+    <string name="time_forward">Fast forward</string>
 
     <!-- Eclipse replay -->
     <string name="eclipse_replay">Eclipse Replay</string>

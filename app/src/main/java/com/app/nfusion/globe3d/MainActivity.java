@@ -53,6 +53,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TimeZone;
 import java.util.Objects;
 
 public class MainActivity extends ComponentActivity {
@@ -65,6 +66,8 @@ public class MainActivity extends ComponentActivity {
     private static final int MENU_ANIM_STAGGER = 20; // Delay between consecutive menu items in milliseconds
     private static final int MENU_SLIDE_DP = 8; // Distance each menu item slides in density-independent pixels
     private static final int SKY_SLIDER_MAX_DAYS = 730; // Range of the date slider in days from today
+    private static final double[] TIME_RATES = {-10000.0, -100.0, -1.0, 1.0, 100.0, 10000.0}; // Rates the rewind and fast forward buttons step through
+    private static final double LIVE_TOLERANCE_DAYS = 5.0 / 86400.0; // How close to the device clock the simulation must be to count as live
     private static final String KEY_LAYER_ORBITS = "layerOrbits"; // Key for the orbits layer
     private static final String KEY_LAYER_BELT = "layerBelt"; // Key for the asteroid belt layer
     private static final String KEY_LAYER_COMETS = "layerComets"; // Key for the comets layer
@@ -97,6 +100,16 @@ public class MainActivity extends ComponentActivity {
     private TextView tvSliderToday; // Label of the start of the date slider
     private Slider skySlider; // Slider that sets the simulated date
     private LinearLayout planetCard; // Card with the quick facts of a tapped body
+    private LinearLayout timePanel; // Panel with the clock and the time controls
+    private TextView tvTime; // UTC time of the simulated date
+    private TextView tvTimeStatus; // Date and speed of the simulation
+    private ImageButton btnTimePlay; // Play and pause button of the time controls
+    private TextView segmentSpeed1; // Segment that sets the speed to 1x
+    private TextView segmentSpeed100; // Segment that sets the speed to 100x
+    private TextView segmentSpeed10000; // Segment that sets the speed to 10,000x
+    private TextView segmentLive; // Segment that sets the simulation to the device clock
+    private final DateFormat utcTimeFormat = new SimpleDateFormat("HH:mm:ss", Locale.US); // Format of the UTC time
+    private final DateFormat utcDateFormat = new SimpleDateFormat("d MMM yyyy", Locale.getDefault()); // Format of the UTC date
     private LinearLayout moonsPanel; // Panel of the moons view with one chip per moon
     private LinearLayout moonChips; // Row holding the moon chips
     private final List<TextView> moonChipViews = new ArrayList<>(); // Chip of each moon of the framed planet
@@ -195,6 +208,7 @@ public class MainActivity extends ComponentActivity {
         tvSliderToday = findViewById(R.id.tv_slider_today);
         skySlider = findViewById(R.id.slider_sky);
         planetCard = findViewById(R.id.planet_card);
+        timePanel = findViewById(R.id.time_panel);
         moonsPanel = findViewById(R.id.moons_panel);
         moonChips = findViewById(R.id.moon_chips);
         ((TextView) findViewById(R.id.tv_moons_hint)).setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_touch, 0, 0, 0);
@@ -215,8 +229,9 @@ public class MainActivity extends ComponentActivity {
         // Update planet name periodically
         handler.post(updatePlanetNameRunnable);
 
-        // Set up the date panel of the Solar System view and the planet card
+        // Set up the date panel of the Solar System view, the time controls and the planet card
         setupSkyPanel();
+        setupTimePanel();
         setupPlanetCard();
         glSurfaceView.setBodyTapListener(this::onBodyTapped);
 
@@ -279,6 +294,18 @@ public class MainActivity extends ComponentActivity {
             }
         });
 
+        // Time menu item click listener
+        menuItems.get(0).setOnClickListener(v -> {
+            collapseMenu();
+            if (timePanel.getVisibility() == View.VISIBLE) {
+                timePanel.setVisibility(View.GONE);
+            } else {
+                closePanels();
+                hideSwipeHint(); // The hint would overlap the bottom panel
+                timePanel.setVisibility(View.VISIBLE);
+            }
+        });
+
         // Layers menu item click listener
         menuItems.get(1).setOnClickListener(v -> {
             collapseMenu();
@@ -294,7 +321,7 @@ public class MainActivity extends ComponentActivity {
 
         // Remaining feature items collapse the menu when tapped
         for (int i = 0; i < menuItems.size(); i++) {
-            if (i != 1) {
+            if (i > 1) {
                 menuItems.get(i).setOnClickListener(v -> collapseMenu());
             }
         }
@@ -326,6 +353,97 @@ public class MainActivity extends ComponentActivity {
                 skySliderTouched = false;
             }
         });
+    }
+
+    // Set up the transport buttons and the speed segments of the time controls
+    private void setupTimePanel() {
+        ImageButton rewind = findViewById(R.id.btn_time_rewind);
+        ImageButton forward = findViewById(R.id.btn_time_forward);
+        btnTimePlay = findViewById(R.id.btn_time_play);
+        segmentSpeed1 = findViewById(R.id.seg_speed_1);
+        segmentSpeed100 = findViewById(R.id.seg_speed_100);
+        segmentSpeed10000 = findViewById(R.id.seg_speed_10000);
+        segmentLive = findViewById(R.id.seg_speed_live);
+        tvTime = findViewById(R.id.tv_time);
+        tvTimeStatus = findViewById(R.id.tv_time_status);
+        utcTimeFormat.setTimeZone(TimeZone.getTimeZone("UTC"));
+        utcDateFormat.setTimeZone(TimeZone.getTimeZone("UTC"));
+
+        // Icons are black on a selected (white) button and white otherwise
+        for (ImageButton button : new ImageButton[]{rewind, forward, btnTimePlay}) {
+            button.setImageTintList(getColorStateList(R.color.tint_on_selected));
+        }
+
+        // Rewind and fast forward step through the rates, rewind can go negative
+        rewind.setOnClickListener(v -> stepTimeRate(-1));
+        forward.setOnClickListener(v -> stepTimeRate(1));
+        btnTimePlay.setOnClickListener(v -> renderer.setPaused(!renderer.isPaused()));
+        segmentSpeed1.setOnClickListener(v -> setTimeRate(1.0));
+        segmentSpeed100.setOnClickListener(v -> setTimeRate(100.0));
+        segmentSpeed10000.setOnClickListener(v -> setTimeRate(10000.0));
+
+        // Live sets the rate to 1 and the date to now
+        segmentLive.setOnClickListener(v -> {
+            renderer.setJulianDate(SolarSystemData.julianDateFromMillis(System.currentTimeMillis()));
+            setTimeRate(1.0);
+        });
+    }
+
+    // Set the rate of the simulation clock and make sure it is running
+    private void setTimeRate(double rate) {
+        renderer.setTimeRate(rate);
+        renderer.setPaused(false);
+    }
+
+    // Move the rate of the simulation clock one step up or down the rate list
+    private void stepTimeRate(int direction) {
+        double current = renderer.getTimeRate();
+        int nearest = 0;
+        for (int i = 1; i < TIME_RATES.length; i++) {
+            if (Math.abs(TIME_RATES[i] - current) < Math.abs(TIME_RATES[nearest] - current)) {
+                nearest = i;
+            }
+        }
+        // A rate between two steps first moves to the step in the pressed direction
+        int step = Math.clamp(nearest + direction, 0, TIME_RATES.length - 1);
+        setTimeRate(TIME_RATES[step]);
+    }
+
+    // Get a rate as text such as 100×, 10,000× or –100×
+    private String formatRate(double rate) {
+        String number = String.format(Locale.getDefault(), "%,.0f", Math.abs(rate));
+        return (rate < 0 ? "–" : "") + number + "×";
+    }
+
+    // Keep the clock, the status text and the selected controls of the time panel in sync with the simulation
+    private void updateTimeUi() {
+        if (timePanel.getVisibility() != View.VISIBLE) return;
+
+        double julianDate = renderer.getJulianDate();
+        Date date = new Date(SolarSystemData.millisFromJulianDate(julianDate));
+        boolean paused = renderer.isPaused();
+        double rate = renderer.getTimeRate();
+        tvTime.setText(utcTimeFormat.format(date));
+        String dateText = utcDateFormat.format(date);
+        tvTimeStatus.setText(paused ? dateText + " · " + getString(R.string.paused)
+                : getString(R.string.time_status, dateText, formatRate(rate)));
+
+        // The play button is white while time runs
+        btnTimePlay.setSelected(!paused);
+        btnTimePlay.setImageResource(paused ? R.drawable.ic_play : R.drawable.ic_pause);
+
+        // One segment shows the current rate, Live when the simulation follows the device clock
+        boolean live = rate == 1.0 && !paused
+                && Math.abs(julianDate - SolarSystemData.julianDateFromMillis(System.currentTimeMillis())) < LIVE_TOLERANCE_DAYS;
+        segmentLive.setSelected(live);
+        segmentSpeed1.setSelected(!live && rate == 1.0);
+        segmentSpeed100.setSelected(rate == 100.0);
+        segmentSpeed10000.setSelected(rate == 10000.0);
+    }
+
+    // Whether a bottom feature panel is open, which takes the place of the panels tied to a view
+    private boolean isFeaturePanelOpen() {
+        return layersPanel.getVisibility() == View.VISIBLE || timePanel.getVisibility() == View.VISIBLE;
     }
 
     // Apply the saved layer toggles to the renderer
@@ -478,7 +596,7 @@ public class MainActivity extends ComponentActivity {
         }
 
         // The layers panel takes the place of the moons panel while it is open
-        moonsPanel.setVisibility(planet != Renderer.NO_BODY && layersPanel.getVisibility() != View.VISIBLE ? View.VISIBLE : View.GONE);
+        moonsPanel.setVisibility(planet != Renderer.NO_BODY && !isFeaturePanelOpen() ? View.VISIBLE : View.GONE);
         if (planet == Renderer.NO_BODY) return;
         for (TextView chip : moonChipViews) {
             chip.setSelected((int) chip.getTag() == renderer.getCameraTarget());
@@ -549,7 +667,7 @@ public class MainActivity extends ComponentActivity {
         }
 
         // The layers panel takes the place of the date panel while it is open
-        skyPanel.setVisibility(sky && layersPanel.getVisibility() != View.VISIBLE ? View.VISIBLE : View.GONE);
+        skyPanel.setVisibility(sky && !isFeaturePanelOpen() ? View.VISIBLE : View.GONE);
         if (!sky) return;
 
         double julianDate = renderer.getJulianDate();
@@ -569,6 +687,7 @@ public class MainActivity extends ComponentActivity {
     private void closePanels() {
         infoDialog.setVisibility(View.GONE);
         layersPanel.setVisibility(View.GONE);
+        timePanel.setVisibility(View.GONE);
         planetCard.setVisibility(View.GONE);
         cardPendingBody = Renderer.NO_BODY;
     }
@@ -720,7 +839,7 @@ public class MainActivity extends ComponentActivity {
                 if (menuExpanded) {
                     collapseMenu();
                 } else if (infoDialog.getVisibility() == View.VISIBLE
-                        || layersPanel.getVisibility() == View.VISIBLE
+                        || isFeaturePanelOpen()
                         || planetCard.getVisibility() == View.VISIBLE) {
                     closePanels();
                 } else {
@@ -765,6 +884,7 @@ public class MainActivity extends ComponentActivity {
         View sky = findViewById(R.id.sky_panel);
         View card = findViewById(R.id.planet_card);
         View moons = findViewById(R.id.moons_panel);
+        View time = findViewById(R.id.time_panel);
         View performanceText = findViewById(R.id.tv_performance_info);
         View menuButton = findViewById(R.id.btn_menu);
         View menuItemsContainer = findViewById(R.id.menu_container);
@@ -778,6 +898,7 @@ public class MainActivity extends ComponentActivity {
         final int[] skyBase = marginsOf(sky);
         final int[] cardBase = marginsOf(card);
         final int[] moonsBase = marginsOf(moons);
+        final int[] timeBase = marginsOf(time);
         final int[] performanceTextBase = marginsOf(performanceText);
         final int[] menuButtonBase = marginsOf(menuButton);
         final int[] menuItemsBase = marginsOf(menuItemsContainer);
@@ -809,6 +930,8 @@ public class MainActivity extends ComponentActivity {
                     cardBase[2] + endInset, cardBase[3] + bars.bottom);
             applyMargins(moons, moonsBase[0] + startInset, moonsBase[1],
                     moonsBase[2] + endInset, moonsBase[3] + bars.bottom);
+            applyMargins(time, timeBase[0] + startInset, timeBase[1],
+                    timeBase[2] + endInset, timeBase[3] + bars.bottom);
             applyMargins(performanceText, performanceTextBase[0] + startInset, performanceTextBase[1],
                     performanceTextBase[2], performanceTextBase[3]);
             applyMargins(menuButton, menuButtonBase[0], menuButtonBase[1] + bars.top,
@@ -855,6 +978,7 @@ public class MainActivity extends ComponentActivity {
                 updateSkyUi();
                 updateMoonsUi();
                 updateSubtitle();
+                updateTimeUi();
                 updatePlanetCard();
             }
             handler.postDelayed(this, 100); // Update every 100ms
