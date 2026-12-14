@@ -5,6 +5,10 @@
     <issue id="IconDipSize" severity="ignore" />
     <issue id="IconDuplicates" severity="ignore" />
     <issue id="IconDuplicatesConfig" severity="ignore" />
+    <!-- The README shows this image from the repository, so it is kept although the app does not use it -->
+    <issue id="UnusedResources">
+        <ignore path="**/res/drawable/ic_earth.png" />
+    </issue>
     <!-- The loading screen covers the whole window with black on purpose -->
     <issue id="Overdraw" severity="ignore" />
 </lint>
