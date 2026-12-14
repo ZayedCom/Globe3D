@@ -1,11 +1,14 @@
 package com.app.nfusion.globe3d.render;
 
+import android.app.ActivityManager;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.opengl.GLES32;
 import android.opengl.GLUtils;
 import android.util.Log;
+
+import java.util.Locale;
 
 public class TextureHelper {
 
@@ -14,7 +17,11 @@ public class TextureHelper {
     private static final int GL_TEXTURE_MAX_ANISOTROPY = 0x84FE; // glTexParameter name
     private static final int GL_MAX_TEXTURE_MAX_ANISOTROPY = 0x84FF; // glGet name for the device limit
 
+    private static final double ADAPTIVE_FULL_GB = 5.5; // Memory from which big optional textures load at full size
+    private static final double ADAPTIVE_MEDIUM_GB = 3.5; // Memory from which they load at half size, below it at a quarter
+
     // Cached device capabilities, queried once on the GL thread
+    private static int adaptiveLimit = 0;
     private static int maxTextureSize = 0;
     private static float maxAnisotropy = -1.0f;
 
@@ -43,14 +50,33 @@ public class TextureHelper {
         return maxAnisotropy;
     }
 
-    // Decode a drawable at full resolution, downsampling in memory only if it exceeds the GPU limit
-    private static Bitmap decodeBitmap(Context context, int resourceId) {
+    // Get the largest dimension a big optional texture may have on this device: the full size when the device has plenty of memory
+    private static int getAdaptiveLimit(Context context) {
+        if (adaptiveLimit <= 0) {
+            ActivityManager manager = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+            ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
+            manager.getMemoryInfo(info);
+            double gigabytes = info.totalMem / (1024.0 * 1024.0 * 1024.0); // Devices report a little less than their nominal size
+            if (manager.isLowRamDevice() || gigabytes < ADAPTIVE_MEDIUM_GB) {
+                adaptiveLimit = 2048;
+            } else if (gigabytes < ADAPTIVE_FULL_GB) {
+                adaptiveLimit = 4096;
+            } else {
+                adaptiveLimit = Integer.MAX_VALUE;
+            }
+            Log.d(TAG, String.format(Locale.US, "Device memory %.1f GB, adaptive texture limit %d", gigabytes, adaptiveLimit));
+        }
+        return adaptiveLimit;
+    }
+
+    // Decode a drawable at full resolution, downsampling in memory only if it exceeds the GPU limit or the given limit
+    private static Bitmap decodeBitmap(Context context, int resourceId, int limit) {
         final BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         BitmapFactory.decodeResource(context.getResources(), resourceId, bounds);
 
         int sampleSize = 1;
-        final int maxSize = getMaxTextureSize();
+        final int maxSize = Math.min(getMaxTextureSize(), limit);
         while (bounds.outWidth / sampleSize > maxSize || bounds.outHeight / sampleSize > maxSize) {
             sampleSize *= 2;
         }
@@ -82,12 +108,17 @@ public class TextureHelper {
 
     // Load a texture from a resource ID with mipmaps and return the OpenGL texture handle
     public static int loadTexture(Context context, int resourceId) {
-        return upload(context, resourceId, true);
+        return upload(context, resourceId, true, Integer.MAX_VALUE);
+    }
+
+    // Load a big optional detail texture with mipmaps: full size on devices with plenty of memory, shrunk in memory on the others
+    public static int loadAdaptiveTexture(Context context, int resourceId) {
+        return upload(context, resourceId, true, getAdaptiveLimit(context));
     }
 
     // Load a high-resolution texture without mipmaps (always sampled from the base level)
     public static int loadHighQualityTexture(Context context, int resourceId) {
-        return upload(context, resourceId, false);
+        return upload(context, resourceId, false, Integer.MAX_VALUE);
     }
 
     // Clear any pending GL errors
@@ -98,14 +129,14 @@ public class TextureHelper {
         } while (error != GLES32.GL_NO_ERROR);
     }
 
-    private static int upload(Context context, int resourceId, boolean mipmaps) {
+    private static int upload(Context context, int resourceId, boolean mipmaps, int limit) {
         final int[] textureHandle = new int[1];
         GLES32.glGenTextures(1, textureHandle, 0);
         if (textureHandle[0] == 0) {
             throw new RuntimeException("Error loading texture.");
         }
 
-        final Bitmap bitmap = decodeBitmap(context, resourceId);
+        final Bitmap bitmap = decodeBitmap(context, resourceId, limit);
 
         // Discard errors left over from earlier GL calls so the check after the upload only reports this texture
         drainGlErrors();

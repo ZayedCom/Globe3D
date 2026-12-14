@@ -152,11 +152,15 @@ public class Sphere {
                         "attribute vec3 aNormal;" +                                                     // Attribute for vertex normals
                         "varying vec2 vTexCoord;" +                                                     // Varying variable to pass texture coordinates to fragment shader
                         "varying vec3 vNormal;" +                                                       // Varying variable to pass normals to fragment shader
+                        "varying vec3 vEast;" +                                                        // Direction of increasing longitude in world space, zero at the poles, for the normal map
                         "varying vec3 vPosition;" +                                                     // Varying variable to pass position to fragment shader
                         "void main() {" +
                         "  gl_Position = uMVPMatrix * aPosition;" +                                     // Calculate final position based on MVP matrix
                         "  vTexCoord = aTexCoord;" +                                                    // Pass texture coordinates to the fragment shader
                         "  vNormal = normalize(mat3(uModelMatrix) * aNormal);" +                        // Transform and normalize normal vector
+                        "  vec3 eastLocal = cross(vec3(0.0, 1.0, 0.0), aNormal);" +                    // The poles are on the local y axis, so east is perpendicular to it and to the normal
+                        "  float eastLength = length(eastLocal);" +                                    // Zero at the poles where east is undefined
+                        "  vEast = eastLength > 0.0001 ? normalize(mat3(uModelMatrix) * eastLocal) : vec3(0.0);" + // World-space east, or zero at the poles
                         "  vPosition = vec3(uModelMatrix * aPosition);" +                               // Transform position to world space
                         "}";
 
@@ -193,6 +197,7 @@ public class Sphere {
                         "uniform vec3 uLightColor;" +                                                   // Uniform for light color
                         "varying vec2 vTexCoord;" +                                                     // Varying variable to receive texture coordinates from vertex shader
                         "varying vec3 vNormal;" +                                                       // Varying variable to receive normals from vertex shader
+                        "varying vec3 vEast;" +                                                         // Varying variable to receive the direction of east from vertex shader
                         "varying vec3 vPosition;" +                                                     // Varying variable to receive position from vertex shader
                         "void main() {" +
                         "  float rotationOffset = uCloudRotation / 360.0;" +                            // Convert rotation degrees to texture offset
@@ -204,8 +209,13 @@ public class Sphere {
                         "  vec4 specularSample = texture2D(uSpecularTexture, vTexCoord);" +             // Sample specular map
                         "  vec4 normalSample = texture2D(uNormalTexture, vTexCoord);" +                  // Sample normal map
                         "  vec3 normal = normalize(vNormal);" +                                         // Base normal from geometry
-                        "  vec3 normalMap = normalize(normalSample.rgb * 2.0 - 1.0);" +                 // Unpack normal map from [0,1] to [-1,1]
-                        "  normal = normalize(normal + normalMap * 0.5);" +                             // Blend geometry normal with normal map
+                        "  vec3 normalMap = normalize(normalSample.rgb * 2.0 - 1.0);" +                 // Unpack the tangent-space normal map from [0,1] to [-1,1]
+                        "  float bumpFade = clamp(length(vEast), 0.0, 1.0);" +                          // The tangent frame fades out at the poles where east is undefined
+                        "  vec3 east = vEast - normal * dot(vEast, normal);" +                          // East made perpendicular to the geometry normal
+                        "  east = length(east) > 0.0001 ? normalize(east) : vec3(1.0, 0.0, 0.0);" +    // Any direction at the poles, the fade hides it
+                        "  vec3 north = cross(normal, east);" +                                         // North completes the tangent frame
+                        "  vec3 bumped = normalize(east * normalMap.x + north * normalMap.y + normal * normalMap.z);" + // Rotate the map from the surface frame to world space
+                        "  normal = normalize(mix(normal, bumped, bumpFade));" +                        // Apply the surface detail to the geometry normal
                         "  vec3 lightDir = normalize(-uLightDirection);" +                               // Normalize light direction
                         "  float NdotL = dot(normal, lightDir);" +                                      // Calculate dot product (can be negative for shadow)
                         "  float dayNightBlend = smoothstep(-0.3, 0.2, NdotL);" +                       // Smooth transition between day and night (shadow area uses night texture)
@@ -418,7 +428,7 @@ public class Sphere {
     }
 
     // Load a shader of the specified type with the given code and log any compile failure
-    @SuppressWarnings({"SpellCheckingInspection", "AssignmentToMethodParameter"})
+    @SuppressWarnings({"AssignmentToMethodParameter"})
     private int loadShader(int type, String shaderCode) {
         int shader = GLES32.glCreateShader(type);
         if (type == GLES32.GL_FRAGMENT_SHADER) {

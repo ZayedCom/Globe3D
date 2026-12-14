@@ -651,7 +651,7 @@ public class Renderer implements GLSurfaceView.Renderer {
         backgroundTexture = TextureHelper.loadTexture(context, R.drawable.tex_milky_way);
         cloudTexture = TextureHelper.loadHighQualityTexture(context, R.drawable.tex_earth_clouds);
         earthSpecularTexture = TextureHelper.loadTexture(context, R.drawable.map_earth_specular);
-        earthNormalTexture = TextureHelper.loadTexture(context, R.drawable.map_earth_normal);
+        earthNormalTexture = TextureHelper.loadAdaptiveTexture(context, R.drawable.map_earth_normal);
         earthNightTexture = TextureHelper.loadTexture(context, R.drawable.tex_earth_night);
         saturnRingTexture = TextureHelper.loadTexture(context, R.drawable.tex_saturn_ring_alpha);
         venusCloudTexture = TextureHelper.loadTexture(context, R.drawable.tex_venus_atmosphere);
