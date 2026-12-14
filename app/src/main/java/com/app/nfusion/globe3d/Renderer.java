@@ -99,7 +99,7 @@ public class Renderer implements GLSurfaceView.Renderer {
     private volatile boolean layerOrbits = true; // Whether orbit lines are drawn
     private volatile boolean layerBelt = true; // Whether the asteroid belt is drawn
     private volatile boolean layerComets = true; // Whether the comet is drawn
-    private volatile boolean layerMoons = false; // Whether the major moons are drawn in every view
+    private volatile boolean layerMoons = true; // Whether the major moons are drawn in every view
     private volatile boolean layerLabels = true; // Whether names are drawn next to the markers
     private volatile boolean layerAtmosphere = true; // Whether Earth's atmosphere glow is drawn
     private volatile boolean layerClouds = true; // Whether Earth's clouds are drawn
@@ -108,7 +108,7 @@ public class Renderer implements GLSurfaceView.Renderer {
 
     // Private instance variables - Simulation clock
     private double julianDate = SolarSystemData.julianDateFromMillis(System.currentTimeMillis()); // Simulated date as a Julian date (guarded by this)
-    private volatile double timeRate = 1.0; // Simulated seconds per real second
+    private volatile double timeRate = 1000.0; // Simulated seconds per real second
 
     // Private instance variables - Positions (double precision, heliocentric, in render units)
     private final double[][] bodyPositions = new double[SolarSystemData.ALL_TARGET_COUNT][3]; // Position of every target at the simulated date (the Solar System view stays at the Sun)
@@ -1415,12 +1415,16 @@ public class Renderer implements GLSurfaceView.Renderer {
             int current = cameraTarget >= SolarSystemData.MOON_FIRST
                     ? SolarSystemData.MOON_PARENT[cameraTarget - SolarSystemData.MOON_FIRST] : cameraTarget;
             highlightedTarget = NO_BODY;
-            if (swipeLeft) {
+            // The Solar System view is in the menu, not in the swipe cycle, so a swipe from it goes to the Sun or Neptune
+            int count = SolarSystemData.BODY_COUNT;
+            if (current >= count) {
+                startTransition(swipeLeft ? 0 : count - 1);
+            } else if (swipeLeft) {
                 // Swipe left: forward through all planets
-                startTransition((current + 1) % SolarSystemData.TARGET_COUNT);
+                startTransition((current + 1) % count);
             } else {
                 // Swipe right: backward through all planets
-                startTransition((current + SolarSystemData.TARGET_COUNT - 1) % SolarSystemData.TARGET_COUNT);
+                startTransition((current + count - 1) % count);
             }
         }
     }

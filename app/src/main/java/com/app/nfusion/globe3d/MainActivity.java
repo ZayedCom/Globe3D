@@ -24,6 +24,10 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.transition.ChangeBounds;
+import android.transition.Fade;
+import android.transition.TransitionManager;
+import android.transition.TransitionSet;
 import android.view.animation.Animation;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.LinearInterpolator;
@@ -83,7 +87,7 @@ public class MainActivity extends ComponentActivity {
     private static final int MENU_ANIM_STAGGER = 20; // Delay between consecutive menu items in milliseconds
     private static final int MENU_SLIDE_DP = 8; // Distance each menu item slides in density-independent pixels
     private static final int SKY_SLIDER_MAX_DAYS = 730; // Range of the date slider in days from today
-    private static final double[] TIME_RATES = {-10000.0, -100.0, -1.0, 1.0, 100.0, 10000.0}; // Rates the rewind and fast forward buttons step through
+    private static final double[] TIME_RATES = {-10000.0, -1000.0, -1.0, 1.0, 1000.0, 10000.0}; // Rates the rewind and fast forward buttons step through
     private static final double LIVE_TOLERANCE_DAYS = 5.0 / 86400.0; // How close to the device clock the simulation must be to count as live
     private static final int QUIZ_LENGTH = 10; // Questions in one round of the quiz
     private static final int QUIZ_POINTS = 10; // Points for a correct answer
@@ -138,7 +142,7 @@ public class MainActivity extends ComponentActivity {
     private int quizTarget = SolarSystemData.EARTH; // Camera target of the planet the current question is about
     private LinearLayout planetCard; // Card with the quick facts of the focused body that expands into all its details
     private ScrollView cardScroll; // Scrolling area of the card
-    private LinearLayout cardDetailsLayout; // Holds all the details of the body in the expanded card
+    private int infoExtraStart = 0; // Index of the first row in the card that only shows when the card is expanded
     private View cardButtons; // Row with the All details and Show moons buttons
     private ValueAnimator infoAnimator; // Animation that expands the card
     private boolean infoOpen = false; // Whether the planet info card is open
@@ -174,7 +178,7 @@ public class MainActivity extends ComponentActivity {
     private TextView tvTimeStatus; // Date and speed of the simulation
     private ImageButton btnTimePlay; // Play and pause button of the time controls
     private TextView segmentSpeed1; // Segment that sets the speed to 1x
-    private TextView segmentSpeed100; // Segment that sets the speed to 100x
+    private TextView segmentSpeed1000; // Segment that sets the speed to 1,000x
     private TextView segmentSpeed10000; // Segment that sets the speed to 10,000x
     private TextView segmentLive; // Segment that sets the simulation to the device clock
     private final DateFormat utcTimeFormat = new SimpleDateFormat("HH:mm:ss", Locale.US); // Format of the UTC time
@@ -267,6 +271,12 @@ public class MainActivity extends ComponentActivity {
         btnInfo = findViewById(R.id.btn_info);
         layersPanel = findViewById(R.id.layers_panel);
         tvPlanetSubtitle = findViewById(R.id.tv_planet_subtitle);
+
+        // The title takes the height of its text, whatever its size, and is centered on the top buttons
+        View titleContainer = findViewById(R.id.title_container);
+        Runnable centerTitle = () -> titleContainer.setTranslationY((btnInfo.getHeight() - titleContainer.getHeight()) / 2.0f);
+        titleContainer.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> centerTitle.run());
+        btnInfo.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> centerTitle.run());
         skyPanel = findViewById(R.id.sky_panel);
         tvSkyDate = findViewById(R.id.tv_sky_date);
         tvSkyOffset = findViewById(R.id.tv_sky_offset);
@@ -319,6 +329,7 @@ public class MainActivity extends ComponentActivity {
 
     // Set up the menu button, the icon-only menu items, their tooltips and their click listeners
     private void setupMenu() {
+        menuItems.add(findViewById(R.id.btn_menu_solar_system));
         menuItems.add(findViewById(R.id.btn_menu_time));
         menuItems.add(findViewById(R.id.btn_menu_layers));
         menuItems.add(findViewById(R.id.btn_menu_eclipse));
@@ -334,7 +345,7 @@ public class MainActivity extends ComponentActivity {
         }
 
         // The AR item stays hidden until ARCore is known to be supported
-        menuItems.get(3).setVisibility(View.GONE);
+        menuItems.get(4).setVisibility(View.GONE);
         checkArAvailability();
 
         // Menu button click listener
@@ -346,8 +357,15 @@ public class MainActivity extends ComponentActivity {
             }
         });
 
-        // Time menu item click listener
+        // Solar System menu item flies the camera out to the view of the whole system
         menuItems.get(0).setOnClickListener(v -> {
+            collapseMenu();
+            closePanels();
+            glSurfaceView.queueEvent(() -> renderer.flyTo(SolarSystemData.SOLAR_SYSTEM));
+        });
+
+        // Time menu item click listener
+        menuItems.get(1).setOnClickListener(v -> {
             collapseMenu();
             if (timePanel.getVisibility() == View.VISIBLE) {
                 timePanel.setVisibility(View.GONE);
@@ -359,7 +377,7 @@ public class MainActivity extends ComponentActivity {
         });
 
         // Layers menu item click listener
-        menuItems.get(1).setOnClickListener(v -> {
+        menuItems.get(2).setOnClickListener(v -> {
             collapseMenu();
             if (layersPanel.getVisibility() == View.VISIBLE) {
                 layersPanel.setVisibility(View.GONE);
@@ -372,7 +390,7 @@ public class MainActivity extends ComponentActivity {
         });
 
         // Eclipse menu item click listener
-        menuItems.get(2).setOnClickListener(v -> {
+        menuItems.get(3).setOnClickListener(v -> {
             collapseMenu();
             if (eclipseActive) {
                 stopEclipse();
@@ -382,13 +400,13 @@ public class MainActivity extends ComponentActivity {
         });
 
         // AR menu item opens the AR view, which offers the ARCore install prompt when ARCore is missing
-        menuItems.get(3).setOnClickListener(v -> {
+        menuItems.get(4).setOnClickListener(v -> {
             collapseMenu();
             startActivity(new Intent(this, ArActivity.class));
         });
 
         // Quiz menu item starts the quiz, or ends it when it is running
-        menuItems.get(4).setOnClickListener(v -> {
+        menuItems.get(5).setOnClickListener(v -> {
             collapseMenu();
             if (quizActive) {
                 closePanels();
@@ -432,7 +450,7 @@ public class MainActivity extends ComponentActivity {
         ImageButton forward = findViewById(R.id.btn_time_forward);
         btnTimePlay = findViewById(R.id.btn_time_play);
         segmentSpeed1 = findViewById(R.id.seg_speed_1);
-        segmentSpeed100 = findViewById(R.id.seg_speed_100);
+        segmentSpeed1000 = findViewById(R.id.seg_speed_1000);
         segmentSpeed10000 = findViewById(R.id.seg_speed_10000);
         segmentLive = findViewById(R.id.seg_speed_live);
         tvTime = findViewById(R.id.tv_time);
@@ -450,7 +468,7 @@ public class MainActivity extends ComponentActivity {
         forward.setOnClickListener(v -> stepTimeRate(1));
         btnTimePlay.setOnClickListener(v -> renderer.setPaused(!renderer.isPaused()));
         segmentSpeed1.setOnClickListener(v -> setTimeRate(1.0));
-        segmentSpeed100.setOnClickListener(v -> setTimeRate(100.0));
+        segmentSpeed1000.setOnClickListener(v -> setTimeRate(1000.0));
         segmentSpeed10000.setOnClickListener(v -> setTimeRate(10000.0));
 
         // Live sets the rate to 1 and the date to now
@@ -761,7 +779,7 @@ public class MainActivity extends ComponentActivity {
                 && Math.abs(julianDate - SolarSystemData.julianDateFromMillis(System.currentTimeMillis())) < LIVE_TOLERANCE_DAYS;
         segmentLive.setSelected(live);
         segmentSpeed1.setSelected(!live && rate == 1.0);
-        segmentSpeed100.setSelected(rate == 100.0);
+        segmentSpeed1000.setSelected(rate == 1000.0);
         segmentSpeed10000.setSelected(rate == 10000.0);
     }
 
@@ -776,7 +794,7 @@ public class MainActivity extends ComponentActivity {
         renderer.setLayerOrbits(prefs.getBoolean(KEY_LAYER_ORBITS, true));
         renderer.setLayerBelt(prefs.getBoolean(KEY_LAYER_BELT, true));
         renderer.setLayerComets(prefs.getBoolean(KEY_LAYER_COMETS, true));
-        renderer.setLayerMoons(prefs.getBoolean(KEY_LAYER_MOONS, false));
+        renderer.setLayerMoons(prefs.getBoolean(KEY_LAYER_MOONS, true));
         renderer.setLayerLabels(prefs.getBoolean(KEY_LAYER_LABELS, true));
         renderer.setLayerAtmosphere(prefs.getBoolean(KEY_LAYER_ATMOSPHERE, true));
         renderer.setLayerClouds(prefs.getBoolean(KEY_LAYER_CLOUDS, true));
@@ -800,7 +818,7 @@ public class MainActivity extends ComponentActivity {
             addLayerSwitch(list, R.string.layer_orbits, KEY_LAYER_ORBITS, true, renderer::setLayerOrbits);
             addLayerSwitch(list, R.string.layer_asteroid_belt, KEY_LAYER_BELT, true, renderer::setLayerBelt);
             addLayerSwitch(list, R.string.layer_comets, KEY_LAYER_COMETS, true, renderer::setLayerComets);
-            addLayerSwitch(list, R.string.layer_moons, KEY_LAYER_MOONS, false, renderer::setLayerMoons);
+            addLayerSwitch(list, R.string.layer_moons, KEY_LAYER_MOONS, true, renderer::setLayerMoons);
             addLayerSwitch(list, R.string.layer_labels, KEY_LAYER_LABELS, true, renderer::setLayerLabels);
         }
 
@@ -1040,9 +1058,6 @@ public class MainActivity extends ComponentActivity {
         params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
         cardScroll.setLayoutParams(params);
         cardScroll.scrollTo(0, 0);
-        findViewById(R.id.card_facts_layout).setVisibility(View.VISIBLE);
-        findViewById(R.id.card_facts_layout).setAlpha(1.0f);
-        cardDetailsLayout.setVisibility(View.GONE);
         cardButtons.setVisibility(View.VISIBLE);
         cardButtons.setAlpha(1.0f);
         planetCard.setTranslationY(0.0f);
@@ -1067,7 +1082,6 @@ public class MainActivity extends ComponentActivity {
         TextViewCompat.setCompoundDrawableTintList(moonsButton, ColorStateList.valueOf(0xFF000000)); // Black icon on the white button
 
         cardScroll = findViewById(R.id.card_scroll);
-        cardDetailsLayout = findViewById(R.id.card_details_layout);
         cardButtons = findViewById(R.id.card_buttons);
 
         // Show moons frames the planet together with its moons
@@ -1121,6 +1135,13 @@ public class MainActivity extends ComponentActivity {
         addInfoRow(getString(R.string.label_rotation_period), data.rotationPeriod, factsLayout, boxBackground);
         addInfoRow(getString(R.string.label_number_of_moons), data.numberOfMoons, factsLayout, boxBackground);
 
+        // The rest of the details follow the same rows, they stay hidden until the card expands
+        infoExtraStart = factsLayout.getChildCount();
+        buildPlanetDetails(factsLayout, data);
+        for (int i = infoExtraStart; i < factsLayout.getChildCount(); i++) {
+            factsLayout.getChildAt(i).setVisibility(View.GONE);
+        }
+
         // Only planets with major moons can show them
         findViewById(R.id.btn_card_moons).setVisibility(SolarSystemData.moonCountOf(target) > 0 ? View.VISIBLE : View.GONE);
 
@@ -1140,20 +1161,20 @@ public class MainActivity extends ComponentActivity {
         infoExpanded = true;
         updateFocus();
 
-        // Fill the details and swap the title to the information title
+        // Swap the title to the information title and show the rest of the rows below the quick facts, which stay in place
         boolean isMoon = infoTarget == SolarSystemData.MOON || infoTarget >= SolarSystemData.MOON_FIRST;
-        buildPlanetDetails(cardDetailsLayout, getPlanetData(infoTarget), isMoon);
         ((TextView) findViewById(R.id.tv_card_name)).setText(isMoon ? R.string.moon_information : R.string.planet_information);
+        LinearLayout facts = findViewById(R.id.card_facts_layout);
+        for (int i = infoExtraStart; i < facts.getChildCount(); i++) {
+            facts.getChildAt(i).setVisibility(View.VISIBLE);
+        }
 
-        // The facts fade out while the details fade in and the card grows to its full height
-        View facts = findViewById(R.id.card_facts_layout);
+        // The card grows to its full height while the buttons fade out
         int screenHeight = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
                 ? getWindowManager().getCurrentWindowMetrics().getBounds().height()
                 : getResources().getDisplayMetrics().heightPixels;
         int startHeight = cardScroll.getHeight();
         int endHeight = (int) (screenHeight * 0.55f);
-        cardDetailsLayout.setAlpha(0.0f);
-        cardDetailsLayout.setVisibility(View.VISIBLE);
         infoAnimator = ValueAnimator.ofFloat(0.0f, 1.0f);
         infoAnimator.setDuration(380);
         infoAnimator.setInterpolator(new DecelerateInterpolator(1.6f));
@@ -1162,14 +1183,11 @@ public class MainActivity extends ComponentActivity {
             ViewGroup.LayoutParams params = cardScroll.getLayoutParams();
             params.height = (int) (startHeight + (endHeight - startHeight) * fraction);
             cardScroll.setLayoutParams(params);
-            facts.setAlpha(Math.clamp(1.0f - fraction * 2.5f, 0.0f, 1.0f));
             cardButtons.setAlpha(Math.clamp(1.0f - fraction * 2.5f, 0.0f, 1.0f));
-            cardDetailsLayout.setAlpha(Math.clamp((fraction - 0.35f) / 0.65f, 0.0f, 1.0f));
         });
         infoAnimator.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
-                facts.setVisibility(View.GONE);
                 cardButtons.setVisibility(View.GONE);
             }
         });
@@ -1276,8 +1294,20 @@ public class MainActivity extends ComponentActivity {
         showQuizQuestion();
     }
 
+    // Animate the next change of the quiz card: it expands and shrinks to its new content like the info card does
+    private void animateQuizPanel() {
+        TransitionSet transition = new TransitionSet()
+                .addTransition(new Fade())
+                .addTransition(new ChangeBounds())
+                .setOrdering(TransitionSet.ORDERING_TOGETHER)
+                .setDuration(300)
+                .setInterpolator(new DecelerateInterpolator(1.6f));
+        TransitionManager.beginDelayedTransition(quizPanel, transition);
+    }
+
     // Show the current question with its four answers, and fly to the planet it is about
     private void showQuizQuestion() {
+        animateQuizPanel();
         QuizQuestion question = quizBank.get(quizRound.get(quizIndex));
         quizAnswered = false;
         tvQuizProgress.setText(getString(R.string.quiz_progress, quizIndex + 1, quizRound.size()));
@@ -1352,6 +1382,7 @@ public class MainActivity extends ComponentActivity {
     // Mark the answer: the correct row turns white with a check, every other row dims
     private void answerQuiz(int chosen) {
         if (quizAnswered) return;
+        animateQuizPanel();
         quizAnswered = true;
         QuizQuestion question = quizBank.get(quizRound.get(quizIndex));
         boolean correct = chosen == question.answer;
@@ -1380,6 +1411,7 @@ public class MainActivity extends ComponentActivity {
 
     // Show the result of the round and keep the best score
     private void showQuizResult() {
+        animateQuizPanel();
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         int best = Math.max(prefs.getInt(KEY_QUIZ_BEST, 0), quizScore);
         prefs.edit().putInt(KEY_QUIZ_BEST, best).apply();
@@ -1415,7 +1447,7 @@ public class MainActivity extends ComponentActivity {
             handler.postDelayed(this::checkArAvailability, 200);
             return;
         }
-        menuItems.get(3).setVisibility(availability.isSupported() ? View.VISIBLE : View.GONE);
+        menuItems.get(4).setVisibility(availability.isSupported() ? View.VISIBLE : View.GONE);
     }
 
     // Expand the menu with a staggered fade and slide down of each item
@@ -1680,21 +1712,16 @@ public class MainActivity extends ComponentActivity {
         };
     }
 
-    // Fill a layout with every detail of a body, in sections
-    private void buildPlanetDetails(LinearLayout infoContentLayout, PlanetData data, boolean isMoon) {
-        infoContentLayout.removeAllViews();
-
+    // Add the details of a body that follow its quick facts to a layout, in sections
+    private void buildPlanetDetails(LinearLayout infoContentLayout, PlanetData data) {
         // Get background drawable for info boxes
         Drawable boxBackground = Objects.requireNonNull(AppCompatResources.getDrawable(this, R.drawable.bg_info_box));
 
-        // Essential Physical Information section
+        // Essential Physical Information section, the mass, diameter and rotation period already are in the quick facts
         addSectionBox(getString(R.string.section_essential_physical), infoContentLayout, boxBackground);
-        addInfoRow(getString(R.string.label_mass), data.mass, infoContentLayout, boxBackground);
-        addInfoRow(getString(R.string.label_diameter), data.diameter, infoContentLayout, boxBackground);
         addInfoRow(getString(R.string.label_radius), data.radius, infoContentLayout, boxBackground);
         addInfoRow(getString(R.string.label_gravity), data.gravity, infoContentLayout, boxBackground);
         addInfoRow(getString(R.string.label_density), data.density, infoContentLayout, boxBackground);
-        addInfoRow(getString(R.string.label_rotation_period), data.rotationPeriod, infoContentLayout, boxBackground);
         addInfoRow(getString(R.string.label_orbital_period), data.orbitalPeriod, infoContentLayout, boxBackground);
         addInfoRow(getString(R.string.label_axial_tilt), data.axialTilt, infoContentLayout, boxBackground);
 
@@ -1702,11 +1729,6 @@ public class MainActivity extends ComponentActivity {
         addSectionBox(getString(R.string.section_orbital_positional), infoContentLayout, boxBackground);
         addInfoRow(getString(R.string.label_orbital_speed), data.orbitalSpeed, infoContentLayout, boxBackground);
         addInfoRow(getString(R.string.label_orbital_eccentricity), data.orbitalEccentricity, infoContentLayout, boxBackground);
-
-        // Only show "Number of Moons" if not viewing the Moon itself
-        if (!isMoon) {
-            addInfoRow(getString(R.string.label_number_of_moons), data.numberOfMoons, infoContentLayout, boxBackground);
-        }
         addInfoRow(getString(R.string.label_rings), data.rings, infoContentLayout, boxBackground);
 
         // Atmospheric & Surface Data section

@@ -51,7 +51,7 @@
 
     <!-- Time controls -->
     <string name="speed_1x">1×</string>
-    <string name="speed_100x">100×</string>
+    <string name="speed_1000x">1,000×</string>
     <string name="speed_10000x">10,000×</string>
     <string name="speed_live">Live</string>
     <string name="time_status">%1$s · %2$s speed</string>

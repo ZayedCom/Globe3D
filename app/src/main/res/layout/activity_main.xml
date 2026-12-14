@@ -29,11 +29,9 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_alignTop="@id/btn_info"
-        android:layout_alignBottom="@id/btn_info"
         android:layout_centerHorizontal="true"
         android:layout_toStartOf="@id/btn_menu"
         android:layout_toEndOf="@id/btn_info"
-        android:clipChildren="false"
         android:elevation="8dp"
         android:gravity="center"
         android:orientation="vertical">
@@ -42,9 +40,7 @@
             android:id="@+id/tv_planet_name"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:ellipsize="end"
             android:gravity="center"
-            android:maxLines="1"
             android:shadowColor="#000000"
             android:shadowDx="2"
             android:shadowDy="2"
@@ -59,9 +55,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:ellipsize="end"
             android:gravity="center"
-            android:maxLines="1"
             android:shadowColor="#000000"
             android:shadowDx="1"
             android:shadowDy="1"
@@ -137,9 +131,20 @@
         android:visibility="gone">
 
         <ImageButton
+            android:id="@+id/btn_menu_solar_system"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/bg_button_state"
+            android:contentDescription="@string/solar_system"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_solar_system" />
+
+        <ImageButton
             android:id="@+id/btn_menu_time"
             android:layout_width="48dp"
             android:layout_height="48dp"
+            android:layout_marginTop="10dp"
             android:background="@drawable/bg_button_state"
             android:contentDescription="@string/menu_time"
             android:padding="8dp"
@@ -677,7 +682,7 @@
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/seg_speed_100"
+                android:id="@+id/seg_speed_1000"
                 android:layout_width="0dp"
                 android:layout_height="48dp"
                 android:layout_marginStart="4dp"
@@ -687,7 +692,7 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
-                android:text="@string/speed_100x"
+                android:text="@string/speed_1000x"
                 android:textColor="@color/tint_on_selected"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -817,13 +822,6 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical" />
-
-                <LinearLayout
-                    android:id="@+id/card_details_layout"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:visibility="gone" />
 
             </LinearLayout>
 
