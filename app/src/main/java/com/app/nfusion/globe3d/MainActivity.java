@@ -1,5 +1,8 @@
 package com.app.nfusion.globe3d;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -22,12 +25,14 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.animation.Animation;
+import android.view.animation.DecelerateInterpolator;
 import android.view.animation.LinearInterpolator;
 import android.view.animation.Transformation;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.os.Debug;
 
@@ -38,6 +43,10 @@ import androidx.appcompat.content.res.AppCompatResources;
 import androidx.appcompat.widget.TooltipCompat;
 import androidx.core.widget.TextViewCompat;
 import androidx.core.graphics.Insets;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.ar.core.ArCoreApk;
 import com.google.android.material.slider.Slider;
@@ -47,6 +56,10 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -70,6 +83,9 @@ public class MainActivity extends ComponentActivity {
     private static final int SKY_SLIDER_MAX_DAYS = 730; // Range of the date slider in days from today
     private static final double[] TIME_RATES = {-10000.0, -100.0, -1.0, 1.0, 100.0, 10000.0}; // Rates the rewind and fast forward buttons step through
     private static final double LIVE_TOLERANCE_DAYS = 5.0 / 86400.0; // How close to the device clock the simulation must be to count as live
+    private static final int QUIZ_LENGTH = 10; // Questions in one round of the quiz
+    private static final int QUIZ_POINTS = 10; // Points for a correct answer
+    private static final String KEY_QUIZ_BEST = "quizBest"; // Key for the best quiz score
     private static final String KEY_LAYER_ORBITS = "layerOrbits"; // Key for the orbits layer
     private static final String KEY_LAYER_BELT = "layerBelt"; // Key for the asteroid belt layer
     private static final String KEY_LAYER_COMETS = "layerComets"; // Key for the comets layer
@@ -101,7 +117,31 @@ public class MainActivity extends ComponentActivity {
     private TextView tvSkyOffset; // Days from today in the date panel
     private TextView tvSliderToday; // Label of the start of the date slider
     private Slider skySlider; // Slider that sets the simulated date
-    private LinearLayout planetCard; // Card with the quick facts of a tapped body
+    private LinearLayout quizPanel; // Card of the quiz
+    private LinearLayout quizAnswers; // Holds the four answer rows of the quiz
+    private TextView tvQuizProgress; // Question number of the quiz
+    private TextView tvQuizScore; // Score and streak of the quiz
+    private TextView tvQuizQuestion; // Text of the current question
+    private TextView tvQuizExplanation; // Explanation shown after answering
+    private TextView btnQuizNext; // Button that moves to the next question
+    private final List<LinearLayout> quizRows = new ArrayList<>(); // Answer rows of the current question
+    private final List<QuizQuestion> quizBank = new ArrayList<>(); // All bundled questions
+    private List<Integer> quizRound = new ArrayList<>(); // Indexes of the questions of the current round
+    private boolean quizActive = false; // Whether the quiz is open
+    private boolean quizAnswered = false; // Whether the current question is answered
+    private boolean quizFinished = false; // Whether the round is over and the result is shown
+    private int quizIndex = 0; // Position of the current question in the round
+    private int quizScore = 0; // Points of the current round
+    private int quizStreak = 0; // Correct answers in a row
+    private int quizTarget = SolarSystemData.EARTH; // Camera target of the planet the current question is about
+    private LinearLayout planetCard; // Card with the quick facts of the focused body that expands into all its details
+    private ScrollView cardScroll; // Scrolling area of the card
+    private LinearLayout cardDetailsLayout; // Holds all the details of the body in the expanded card
+    private View cardButtons; // Row with the All details and Show moons buttons
+    private ValueAnimator infoAnimator; // Animation that expands the card
+    private boolean infoOpen = false; // Whether the planet info card is open
+    private boolean infoExpanded = false; // Whether the card is expanded into all the details
+    private int infoTarget = Renderer.NO_BODY; // Camera target the info card is about
     private LinearLayout eclipsePanel; // Panel with the controls of the eclipse replay
     private TextView tvEclipseTitle; // Title of the eclipse panel
     private TextView tvEclipseTime; // Local time at the observer in the eclipse panel
@@ -134,12 +174,7 @@ public class MainActivity extends ComponentActivity {
     private final List<TextView> moonChipViews = new ArrayList<>(); // Chip of each moon of the framed planet
     private int moonsShownPlanet = Renderer.NO_BODY; // Planet whose moons panel is shown
     private int layersTarget = Renderer.NO_BODY; // Camera target the layers panel was built for
-    private int cardPendingBody = Renderer.NO_BODY; // Body whose card is shown once the camera arrives
-    private int cardBody = Renderer.NO_BODY; // Body whose card is currently shown
     private final DateFormat dateFormat = new SimpleDateFormat("d MMM yyyy", Locale.getDefault()); // Format of the dates shown in the UI
-    private FrameLayout infoDialog; // Overlay dialog showing planet information
-    private LinearLayout infoContentContainer; // Container for info dialog content
-    private LinearLayout infoContentLayout; // Layout holding dynamically generated info rows
     private TextView tvPerformanceInfo; // Shows FPS, triangle count, and memory usage
     private LinearLayout swipeHintContainer; // Container for swipe hint message
     private TextView tvSwipeHint; // Text view for swipe hint
@@ -233,9 +268,6 @@ public class MainActivity extends ComponentActivity {
         moonsPanel = findViewById(R.id.moons_panel);
         moonChips = findViewById(R.id.moon_chips);
         ((TextView) findViewById(R.id.tv_moons_hint)).setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_touch, 0, 0, 0);
-        infoDialog = findViewById(R.id.info_dialog);
-        infoContentContainer = findViewById(R.id.info_content_container);
-        infoContentLayout = findViewById(R.id.info_content_layout);
         tvPerformanceInfo = findViewById(R.id.tv_performance_info);
         swipeHintContainer = findViewById(R.id.swipe_hint_container);
         tvSwipeHint = findViewById(R.id.tv_swipe_hint);
@@ -255,36 +287,23 @@ public class MainActivity extends ComponentActivity {
         setupTimePanel();
         setupEclipsePanel();
         setupPlanetCard();
-        glSurfaceView.setBodyTapListener(this::onBodyTapped);
+        setupQuiz();
 
         // Set up the icon menu and collapse it when the 3D view is tapped
         setupMenu();
-        glSurfaceView.setTapListener(this::collapseMenu);
+        glSurfaceView.setTapListener(this::onViewTapped);
 
         // Handle the back gesture to close the menu or dialog before leaving
         setupBackHandling();
 
-        // Info button click listener
+        // Info button opens the planet info card, or closes it when it is open
         btnInfo.setOnClickListener(v -> {
             collapseMenu();
-            if (infoDialog.getVisibility() == View.VISIBLE) {
-                infoDialog.setVisibility(View.GONE);
-            } else {
+            if (infoOpen) {
                 closePanels();
-                updatePlanetInfo();
-                infoDialog.setVisibility(View.VISIBLE);
+            } else {
+                openInfo();
             }
-        });
-
-        // Close info dialog when clicking outside (on background, not on content)
-        infoDialog.setOnClickListener(v -> {
-            if (v.getId() == R.id.info_dialog) {
-                infoDialog.setVisibility(View.GONE);
-            }
-        });
-        // Prevent closing when clicking on content
-        infoContentContainer.setOnClickListener(v -> {
-            // Do nothing - prevent event from bubbling to parent
         });
     }
 
@@ -358,12 +377,15 @@ public class MainActivity extends ComponentActivity {
             startActivity(new Intent(this, ArActivity.class));
         });
 
-        // Remaining feature items collapse the menu when tapped
-        for (int i = 0; i < menuItems.size(); i++) {
-            if (i > 3) {
-                menuItems.get(i).setOnClickListener(v -> collapseMenu());
+        // Quiz menu item starts the quiz, or ends it when it is running
+        menuItems.get(4).setOnClickListener(v -> {
+            collapseMenu();
+            if (quizActive) {
+                closePanels();
+            } else {
+                startQuiz();
             }
-        }
+        });
     }
 
     // Set up the Now chip and the slider that sets the simulated date
@@ -657,7 +679,7 @@ public class MainActivity extends ComponentActivity {
 
     // Whether a bottom feature panel is open, which takes the place of the panels tied to a view
     private boolean isFeaturePanelOpen() {
-        return layersPanel.getVisibility() == View.VISIBLE || timePanel.getVisibility() == View.VISIBLE;
+        return layersPanel.getVisibility() == View.VISIBLE || timePanel.getVisibility() == View.VISIBLE || infoOpen;
     }
 
     // Apply the saved layer toggles to the renderer
@@ -788,14 +810,18 @@ public class MainActivity extends ComponentActivity {
         }
     }
 
-    // Handle a tap on a body: leave the moons view when its planet is tapped, otherwise show the card once the camera arrives
-    private void onBodyTapped(int body) {
-        if (body >= SolarSystemData.MOON_FIRST || eclipseActive) return; // Tapping a moon only flies to it, the eclipse replay has no card
-        if (renderer.getMoonsViewPlanet() != Renderer.NO_BODY && body == renderer.getMoonsViewPlanet()) {
-            glSurfaceView.queueEvent(() -> renderer.setMoonsView(Renderer.NO_BODY));
-            return;
+    // Handle a tap on the 3D view: a tap outside an open dialog dismisses it, otherwise the tap is left to the view to pause
+    private boolean onViewTapped() {
+        boolean consumed = false;
+        if (menuExpanded) {
+            collapseMenu();
+            consumed = true;
         }
-        cardPendingBody = body;
+        if (isFeaturePanelOpen() || quizActive) {
+            closePanels();
+            consumed = true;
+        }
+        return consumed;
     }
 
     // Show the moons panel while a planet's moons are framed and keep the selected chip in sync
@@ -901,12 +927,46 @@ public class MainActivity extends ComponentActivity {
 
     // Close every open feature panel so only one is open at a time
     private void closePanels() {
-        infoDialog.setVisibility(View.GONE);
         layersPanel.setVisibility(View.GONE);
         timePanel.setVisibility(View.GONE);
-        planetCard.setVisibility(View.GONE);
-        cardPendingBody = Renderer.NO_BODY;
+        closeInfoCard();
         stopEclipse(); // Only one feature panel is open at a time
+        stopQuiz();
+    }
+
+    // Hide the planet info card and put the 3D view back the way it was before it opened
+    private void closeInfoCard() {
+        if (infoAnimator != null) {
+            infoAnimator.cancel();
+        }
+        planetCard.setVisibility(View.GONE);
+        resetInfoCard();
+        infoOpen = false;
+        infoExpanded = false;
+        updateFocus();
+    }
+
+    // Put the card back to its collapsed layout so it can be opened again
+    private void resetInfoCard() {
+        ViewGroup.LayoutParams params = cardScroll.getLayoutParams();
+        params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+        cardScroll.setLayoutParams(params);
+        cardScroll.scrollTo(0, 0);
+        findViewById(R.id.card_facts_layout).setVisibility(View.VISIBLE);
+        findViewById(R.id.card_facts_layout).setAlpha(1.0f);
+        cardDetailsLayout.setVisibility(View.GONE);
+        cardButtons.setVisibility(View.VISIBLE);
+        cardButtons.setAlpha(1.0f);
+        planetCard.setTranslationY(0.0f);
+        planetCard.setAlpha(1.0f);
+    }
+
+    // Move the planet to the top with a blurred, spinning view for the info card and the quiz, or put the view back
+    private void updateFocus() {
+        if (renderer == null) return;
+        boolean info = infoOpen && !infoExpanded && renderer.getCameraTarget() != SolarSystemData.SOLAR_SYSTEM;
+        boolean shifted = info || quizActive;
+        glSurfaceView.queueEvent(() -> renderer.setPlanetFocus(shifted, info, info));
     }
 
     // Set up the planet card: its buttons and the swipe down gesture that dismisses it
@@ -918,19 +978,19 @@ public class MainActivity extends ComponentActivity {
         moonsButton.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_fly_to, 0, 0, 0);
         TextViewCompat.setCompoundDrawableTintList(moonsButton, ColorStateList.valueOf(0xFF000000)); // Black icon on the white button
 
+        cardScroll = findViewById(R.id.card_scroll);
+        cardDetailsLayout = findViewById(R.id.card_details_layout);
+        cardButtons = findViewById(R.id.card_buttons);
+
         // Show moons frames the planet together with its moons
         moonsButton.setOnClickListener(v -> {
-            int planet = cardBody;
+            int planet = infoTarget;
             closePanels();
             glSurfaceView.queueEvent(() -> renderer.setMoonsView(planet));
         });
 
-        // All details opens the full dialog
-        detailsButton.setOnClickListener(v -> {
-            closePanels();
-            updatePlanetInfo();
-            infoDialog.setVisibility(View.VISIBLE);
-        });
+        // All details puts the view back and expands the card into the full details
+        detailsButton.setOnClickListener(v -> expandInfo());
 
         // Swiping the card down dismisses it
         final float[] downY = new float[1];
@@ -943,7 +1003,7 @@ public class MainActivity extends ComponentActivity {
             } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 if (v.getTranslationY() > v.getHeight() / 3.0f) {
                     v.animate().translationY(v.getHeight()).alpha(0.0f).setDuration(150)
-                            .withEndAction(() -> planetCard.setVisibility(View.GONE)).start();
+                            .withEndAction(this::closePanels).start();
                 } else {
                     v.animate().translationY(0.0f).setDuration(150).start();
                 }
@@ -954,10 +1014,12 @@ public class MainActivity extends ComponentActivity {
         });
     }
 
-    // Show the card of a body with its quick facts sliding up from the bottom
-    private void showPlanetCard(int target) {
+    // Open the planet info card of the focused body: its quick facts slide up while the planet moves to the top
+    private void openInfo() {
+        if (renderer == null) return;
         closePanels();
         hideSwipeHint(); // The hint would overlap the bottom card
+        int target = renderer.getCameraTarget();
         PlanetData data = getPlanetData(target);
         ((TextView) findViewById(R.id.tv_card_name)).setText(renderer.getBodyName(target));
 
@@ -974,21 +1036,286 @@ public class MainActivity extends ComponentActivity {
         // Only planets with major moons can show them
         findViewById(R.id.btn_card_moons).setVisibility(SolarSystemData.moonCountOf(target) > 0 ? View.VISIBLE : View.GONE);
 
-        cardBody = target;
+        infoTarget = target;
+        infoOpen = true;
+        infoExpanded = false;
         planetCard.setAlpha(0.0f);
         planetCard.setTranslationY(MENU_SLIDE_DP * 8 * getResources().getDisplayMetrics().density);
         planetCard.setVisibility(View.VISIBLE);
         planetCard.animate().alpha(1.0f).translationY(0.0f).setDuration(250).start();
+        updateFocus();
     }
 
-    // Show the card once the camera arrives at a tapped body and hide it when the camera leaves
-    private void updatePlanetCard() {
-        int target = renderer.getCameraTarget();
-        if (cardPendingBody != Renderer.NO_BODY && target == cardPendingBody && !renderer.isTransitioning()) {
-            int body = cardPendingBody;
-            showPlanetCard(body);
-        } else if (planetCard.getVisibility() == View.VISIBLE && (renderer.isTransitioning() || target != cardBody)) {
-            planetCard.setVisibility(View.GONE);
+    // Expand the card into all the details of the body: the view goes back to how it was and the card grows upwards
+    private void expandInfo() {
+        if (!infoOpen || infoExpanded) return;
+        infoExpanded = true;
+        updateFocus();
+
+        // Fill the details and swap the title to the information title
+        boolean isMoon = infoTarget == SolarSystemData.MOON || infoTarget >= SolarSystemData.MOON_FIRST;
+        buildPlanetDetails(cardDetailsLayout, getPlanetData(infoTarget), isMoon);
+        ((TextView) findViewById(R.id.tv_card_name)).setText(isMoon ? R.string.moon_information : R.string.planet_information);
+
+        // The facts fade out while the details fade in and the card grows to its full height
+        View facts = findViewById(R.id.card_facts_layout);
+        int screenHeight = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                ? getWindowManager().getCurrentWindowMetrics().getBounds().height()
+                : getResources().getDisplayMetrics().heightPixels;
+        int startHeight = cardScroll.getHeight();
+        int endHeight = (int) (screenHeight * 0.55f);
+        cardDetailsLayout.setAlpha(0.0f);
+        cardDetailsLayout.setVisibility(View.VISIBLE);
+        infoAnimator = ValueAnimator.ofFloat(0.0f, 1.0f);
+        infoAnimator.setDuration(380);
+        infoAnimator.setInterpolator(new DecelerateInterpolator(1.6f));
+        infoAnimator.addUpdateListener(animation -> {
+            float fraction = (float) animation.getAnimatedValue();
+            ViewGroup.LayoutParams params = cardScroll.getLayoutParams();
+            params.height = (int) (startHeight + (endHeight - startHeight) * fraction);
+            cardScroll.setLayoutParams(params);
+            facts.setAlpha(Math.clamp(1.0f - fraction * 2.5f, 0.0f, 1.0f));
+            cardButtons.setAlpha(Math.clamp(1.0f - fraction * 2.5f, 0.0f, 1.0f));
+            cardDetailsLayout.setAlpha(Math.clamp((fraction - 0.35f) / 0.65f, 0.0f, 1.0f));
+        });
+        infoAnimator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                facts.setVisibility(View.GONE);
+                cardButtons.setVisibility(View.GONE);
+            }
+        });
+        infoAnimator.start();
+    }
+
+    // Close the info card when the camera leaves its body
+    private void updateInfoUi() {
+        if (infoOpen && renderer.getCameraTarget() != infoTarget) {
+            closePanels();
+        }
+    }
+
+    // One multiple-choice question of the quiz
+    private static class QuizQuestion {
+        final String planet; // Name of the planet the question is about, the camera flies to it
+        final String question; // Text of the question
+        final String[] options; // The four answers
+        final int answer; // Index of the correct answer
+        final String explanation; // One line that explains the answer
+
+        QuizQuestion(String planet, String question, String[] options, int answer, String explanation) {
+            this.planet = planet;
+            this.question = question;
+            this.options = options;
+            this.answer = answer;
+            this.explanation = explanation;
+        }
+    }
+
+    // Find the views of the quiz card and set up its buttons
+    private void setupQuiz() {
+        quizPanel = findViewById(R.id.quiz_panel);
+        quizAnswers = findViewById(R.id.quiz_answers);
+        tvQuizProgress = findViewById(R.id.tv_quiz_progress);
+        tvQuizScore = findViewById(R.id.tv_quiz_score);
+        tvQuizQuestion = findViewById(R.id.tv_quiz_question);
+        tvQuizExplanation = findViewById(R.id.tv_quiz_explanation);
+        btnQuizNext = findViewById(R.id.btn_quiz_next);
+        tvQuizScore.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_star, 0, 0, 0);
+        btnQuizNext.setOnClickListener(v -> {
+            if (quizFinished) {
+                startQuizRound();
+            } else if (quizIndex + 1 < quizRound.size()) {
+                quizIndex++;
+                showQuizQuestion();
+            } else {
+                showQuizResult();
+            }
+        });
+    }
+
+    // Read the bundled questions the first time the quiz opens
+    private void loadQuizQuestions() {
+        if (!quizBank.isEmpty()) return;
+        try (InputStream stream = getResources().openRawResource(R.raw.quiz)) {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            int read;
+            while ((read = stream.read(buffer)) != -1) {
+                bytes.write(buffer, 0, read);
+            }
+            JSONArray array = new JSONObject(bytes.toString(StandardCharsets.UTF_8.name())).getJSONArray("questions");
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject item = array.getJSONObject(i);
+                JSONArray options = item.getJSONArray("options");
+                String[] answers = new String[options.length()];
+                for (int option = 0; option < answers.length; option++) {
+                    answers[option] = options.getString(option);
+                }
+                quizBank.add(new QuizQuestion(item.getString("planet"), item.getString("question"), answers,
+                        item.getInt("answer"), item.getString("explanation")));
+            }
+        } catch (IOException | JSONException e) {
+            android.util.Log.e("Globe3D.MainActivity", "Could not read the quiz questions", e);
+        }
+    }
+
+    // Open the quiz card and start a round of questions
+    private void startQuiz() {
+        if (renderer == null) return;
+        loadQuizQuestions();
+        if (quizBank.size() < QUIZ_LENGTH) return;
+        closePanels();
+        hideSwipeHint(); // The hint would overlap the bottom card
+        quizActive = true;
+        quizPanel.setVisibility(View.VISIBLE);
+        startQuizRound();
+        updateFocus();
+    }
+
+    // Pick ten random questions and show the first one
+    private void startQuizRound() {
+        List<Integer> indexes = new ArrayList<>();
+        for (int i = 0; i < quizBank.size(); i++) {
+            indexes.add(i);
+        }
+        java.util.Collections.shuffle(indexes);
+        quizRound = new ArrayList<>(indexes.subList(0, QUIZ_LENGTH));
+        quizIndex = 0;
+        quizScore = 0;
+        quizStreak = 0;
+        quizFinished = false;
+        showQuizQuestion();
+    }
+
+    // Show the current question with its four answers, and fly to the planet it is about
+    private void showQuizQuestion() {
+        QuizQuestion question = quizBank.get(quizRound.get(quizIndex));
+        quizAnswered = false;
+        tvQuizProgress.setText(getString(R.string.quiz_progress, quizIndex + 1, quizRound.size()));
+        updateQuizScore();
+        tvQuizQuestion.setText(question.question);
+        tvQuizExplanation.setVisibility(View.GONE);
+        btnQuizNext.setVisibility(View.GONE);
+
+        // The answers are rows with a letter and the text, the correct one gets a check mark when the question is answered
+        quizAnswers.removeAllViews();
+        quizRows.clear();
+        float density = getResources().getDisplayMetrics().density;
+        for (int i = 0; i < question.options.length; i++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setBackgroundResource(R.drawable.bg_chip_state);
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.setPadding((int) (16 * density), 0, (int) (16 * density), 0);
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, (int) (48 * density));
+            rowParams.topMargin = (int) (8 * density);
+            row.setLayoutParams(rowParams);
+
+            TextView letter = new TextView(this);
+            letter.setText(String.valueOf((char) ('A' + i)));
+            letter.setTextSize(18);
+            letter.setTypeface(null, android.graphics.Typeface.BOLD);
+            letter.setTextColor(getColorStateList(R.color.tint_on_selected));
+            letter.setLayoutParams(new LinearLayout.LayoutParams((int) (40 * density), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            TextView text = new TextView(this);
+            text.setText(question.options[i]);
+            text.setTextSize(18);
+            text.setTypeface(null, android.graphics.Typeface.BOLD);
+            text.setTextColor(getColorStateList(R.color.tint_on_selected));
+            text.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
+
+            ImageView check = new ImageView(this);
+            check.setImageResource(R.drawable.ic_check_circle);
+            check.setImageTintList(ColorStateList.valueOf(0xFF000000));
+            check.setVisibility(View.GONE);
+            check.setLayoutParams(new LinearLayout.LayoutParams((int) (28 * density), (int) (28 * density)));
+
+            row.addView(letter);
+            row.addView(text);
+            row.addView(check);
+            final int chosen = i;
+            row.setOnClickListener(v -> answerQuiz(chosen));
+            quizAnswers.addView(row);
+            quizRows.add(row);
+        }
+
+        // The camera flies to the planet the question is about
+        quizTarget = planetTarget(question.planet);
+    }
+
+    // Get the camera target of a body by its name
+    private int planetTarget(String name) {
+        for (int target = 0; target < SolarSystemData.BODY_COUNT; target++) {
+            if (renderer.getBodyName(target).equals(name)) return target;
+        }
+        return SolarSystemData.SUN;
+    }
+
+    // Show the score and the streak
+    private void updateQuizScore() {
+        tvQuizScore.setText(getString(R.string.quiz_score, quizScore, quizStreak));
+    }
+
+    // Mark the answer: the correct row turns white with a check, every other row dims
+    private void answerQuiz(int chosen) {
+        if (quizAnswered) return;
+        quizAnswered = true;
+        QuizQuestion question = quizBank.get(quizRound.get(quizIndex));
+        boolean correct = chosen == question.answer;
+        for (int i = 0; i < quizRows.size(); i++) {
+            LinearLayout row = quizRows.get(i);
+            if (i == question.answer) {
+                row.setSelected(true);
+                row.getChildAt(2).setVisibility(View.VISIBLE);
+            } else {
+                row.setAlpha(0.55f);
+            }
+        }
+        if (correct) {
+            quizScore += QUIZ_POINTS;
+            quizStreak++;
+        } else {
+            quizStreak = 0;
+        }
+        updateQuizScore();
+
+        tvQuizExplanation.setText(getString(R.string.quiz_explanation, getString(correct ? R.string.quiz_correct : R.string.quiz_wrong), question.explanation));
+        tvQuizExplanation.setVisibility(View.VISIBLE);
+        btnQuizNext.setText(quizIndex + 1 < quizRound.size() ? R.string.quiz_next : R.string.quiz_finish);
+        btnQuizNext.setVisibility(View.VISIBLE);
+    }
+
+    // Show the result of the round and keep the best score
+    private void showQuizResult() {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        int best = Math.max(prefs.getInt(KEY_QUIZ_BEST, 0), quizScore);
+        prefs.edit().putInt(KEY_QUIZ_BEST, best).apply();
+        quizFinished = true;
+        tvQuizProgress.setText(R.string.quiz_finished);
+        tvQuizQuestion.setText(getString(R.string.quiz_result, quizScore, best));
+        quizAnswers.removeAllViews();
+        tvQuizExplanation.setVisibility(View.GONE);
+        btnQuizNext.setText(R.string.quiz_play_again);
+    }
+
+    // Close the quiz card
+    private void stopQuiz() {
+        if (!quizActive) return;
+        quizActive = false;
+        quizPanel.setVisibility(View.GONE);
+        updateFocus();
+    }
+
+    // Keep the camera on the planet of the current question
+    private void updateQuizUi() {
+        if (quizActive && !quizFinished && !renderer.isTransitioning() && renderer.getCameraTarget() != quizTarget) {
+            int target = quizTarget;
+            glSurfaceView.queueEvent(() -> renderer.flyTo(target));
         }
     }
 
@@ -1066,10 +1393,11 @@ public class MainActivity extends ComponentActivity {
             public void handleOnBackPressed() {
                 if (menuExpanded) {
                     collapseMenu();
-                } else if (infoDialog.getVisibility() == View.VISIBLE
-                        || isFeaturePanelOpen() || eclipseActive
-                        || planetCard.getVisibility() == View.VISIBLE) {
+                } else if (isFeaturePanelOpen() || eclipseActive || quizActive) {
                     closePanels();
+                } else if (renderer != null && renderer.getMoonsViewPlanet() != Renderer.NO_BODY) {
+                    // Leave the moons view
+                    glSurfaceView.queueEvent(() -> renderer.setMoonsView(Renderer.NO_BODY));
                 } else {
                     // Nothing is open, so hand the back event to the default handling
                     setEnabled(false);
@@ -1106,7 +1434,7 @@ public class MainActivity extends ComponentActivity {
         controller.setAppearanceLightNavigationBars(false);
 
         View root = findViewById(R.id.root_layout);
-        View planetName = findViewById(R.id.tv_planet_name);
+        View planetName = findViewById(R.id.title_container);
         View infoButton = findViewById(R.id.btn_info);
         View layers = findViewById(R.id.layers_panel);
         View sky = findViewById(R.id.sky_panel);
@@ -1118,7 +1446,7 @@ public class MainActivity extends ComponentActivity {
         View menuButton = findViewById(R.id.btn_menu);
         View menuItemsContainer = findViewById(R.id.menu_container);
         View hint = findViewById(R.id.swipe_hint_container);
-        View dialog = findViewById(R.id.info_dialog);
+        View quiz = findViewById(R.id.quiz_panel);
 
         // Remember the designed margins and padding so repeated inset dispatches never accumulate
         final int[] planetNameBase = marginsOf(planetName);
@@ -1133,10 +1461,7 @@ public class MainActivity extends ComponentActivity {
         final int[] menuButtonBase = marginsOf(menuButton);
         final int[] menuItemsBase = marginsOf(menuItemsContainer);
         final int[] hintBase = marginsOf(hint);
-        final int dialogLeft = dialog.getPaddingLeft();
-        final int dialogTop = dialog.getPaddingTop();
-        final int dialogRight = dialog.getPaddingRight();
-        final int dialogBottom = dialog.getPaddingBottom();
+        final int[] quizBase = marginsOf(quiz);
 
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
             Insets bars = windowInsets.getInsets(
@@ -1148,7 +1473,8 @@ public class MainActivity extends ComponentActivity {
             int endInset = rtl ? bars.left : bars.right;
 
             // Planet name: keep clear of the status bar / cutout on top and the cutout on either side
-            applyMargins(planetName, planetNameBase[0] + startInset, planetNameBase[1] + bars.top,
+            // The title follows the top buttons, so only the sides need the insets
+            applyMargins(planetName, planetNameBase[0] + startInset, planetNameBase[1],
                     planetNameBase[2] + endInset, planetNameBase[3]);
             applyMargins(infoButton, infoButtonBase[0] + startInset, infoButtonBase[1] + bars.top,
                     infoButtonBase[2], infoButtonBase[3]);
@@ -1171,8 +1497,8 @@ public class MainActivity extends ComponentActivity {
             applyMargins(menuItemsContainer, menuItemsBase[0], menuItemsBase[1],
                     menuItemsBase[2] + endInset, menuItemsBase[3]);
             applyMargins(hint, hintBase[0], hintBase[1], hintBase[2], hintBase[3] + bars.bottom);
-            dialog.setPadding(dialogLeft + bars.left, dialogTop + bars.top,
-                    dialogRight + bars.right, dialogBottom + bars.bottom);
+            applyMargins(quiz, quizBase[0] + startInset, quizBase[1],
+                    quizBase[2] + endInset, quizBase[3] + bars.bottom);
 
             return windowInsets;
         });
@@ -1212,7 +1538,8 @@ public class MainActivity extends ComponentActivity {
                 updateSubtitle();
                 updateTimeUi();
                 updateEclipseUi();
-                updatePlanetCard();
+                updateInfoUi();
+                updateQuizUi();
             }
             handler.postDelayed(this, 100); // Update every 100ms
         }
@@ -1261,47 +1588,12 @@ public class MainActivity extends ComponentActivity {
         };
     }
 
-    // Update planet information dialog with data for currently focused celestial body
-    private void updatePlanetInfo() {
-        if (renderer == null) return;
-
-        // Get planet data based on current camera target
-        int target = renderer.getCameraTarget();
-        boolean isMoon = (target == 4 || target >= SolarSystemData.MOON_FIRST);
-        PlanetData data = getPlanetData(target);
-
-        // Update title text
-        TextView infoTitle = findViewById(R.id.info_title);
-        if (infoTitle != null) {
-            infoTitle.setText(isMoon ? getString(R.string.moon_information) : getString(R.string.planet_information));
-        }
-
-        // Clear previous content
+    // Fill a layout with every detail of a body, in sections
+    private void buildPlanetDetails(LinearLayout infoContentLayout, PlanetData data, boolean isMoon) {
         infoContentLayout.removeAllViews();
 
-        // Set dialog to half screen height and center it
-        int screenHeight;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            screenHeight = getWindowManager().getCurrentWindowMetrics().getBounds().height();
-        } else {
-            screenHeight = getResources().getDisplayMetrics().heightPixels;
-        }
-        int dialogMaxHeight = screenHeight / 2;
-
-        FrameLayout.LayoutParams containerParams = (FrameLayout.LayoutParams) infoContentContainer.getLayoutParams();
-        if (containerParams == null) {
-            containerParams = new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    dialogMaxHeight
-            );
-            containerParams.gravity = android.view.Gravity.CENTER;
-        } else {
-            containerParams.height = dialogMaxHeight;
-        }
-        infoContentContainer.setLayoutParams(containerParams);
-
         // Get background drawable for info boxes
-        @SuppressLint("UseCompatLoadingForDrawables") Drawable boxBackground = getResources().getDrawable(R.drawable.bg_info_box, null);
+        Drawable boxBackground = Objects.requireNonNull(AppCompatResources.getDrawable(this, R.drawable.bg_info_box));
 
         // Essential Physical Information section
         addSectionBox(getString(R.string.section_essential_physical), infoContentLayout, boxBackground);

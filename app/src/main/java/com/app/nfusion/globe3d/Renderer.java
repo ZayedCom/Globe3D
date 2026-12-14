@@ -29,6 +29,11 @@ public class Renderer implements GLSurfaceView.Renderer {
     private static final float moonsViewElevation = 0.6f; // Camera tilt of the moons view
     private static final float moonsViewSpan = 7.0f; // Camera distance of the moons view in distances of the farthest moon
     private static final float zoomOutPullLimit = 0.75f; // Accumulated pinch-out at Neptune's farthest zoom that opens the Solar System view
+    private static final float focusShiftNdc = 0.42f; // How far the focused planet moves up the screen (screen height is 2) while a card is shown below it
+    private static final float focusZoomFactor = 0.85f; // Distance factor that makes the planet a little smaller while it is moved to the top
+    private static final float focusBlurRadiusDp = 7.0f; // Radius of the blur behind the focused planet
+    private static final float focusSpinDegreesPerSecond = 14.0f; // Visible spin of the planet while its info is shown
+    private static final float focusAnimationSpeed = 6.0f; // How quickly the shift and the blur fade in and out
 
     // Static constants - Picking and markers
     public static final int NO_BODY = -1; // Result of a pick that did not hit any body
@@ -129,6 +134,21 @@ public class Renderer implements GLSurfaceView.Renderer {
     private float targetScreenX; // Screen x of the focused body in pixels
     private float targetScreenY; // Screen y of the focused body in pixels
     private float targetScreenRadius; // Apparent radius of the focused body in pixels
+
+    // Private instance variables - Planet focus (planet at the top with a card below, used by the planet info and the quiz)
+    private volatile boolean focusShifted = false; // Whether the planet is moved to the top of the screen
+    private volatile boolean focusBlurred = false; // Whether everything behind the planet is blurred
+    private volatile boolean focusSpinning = false; // Whether the planet spins visibly
+    private float focusShiftAmount = 0.0f; // Animated amount of the shift (0 to 1)
+    private float focusBlurAmount = 0.0f; // Animated amount of the blur (0 to 1)
+    private float focusSpinAngle = 0.0f; // Extra spin angle of the focused planet in degrees
+    private boolean focusAnglesSaved = false; // Whether the camera angles from before the focus are saved
+    private float savedAzimuth; // Camera horizontal angle from before the focus
+    private float savedElevation; // Camera vertical angle from before the focus
+    private final float[] shiftMatrix = new float[16]; // Reusable matrix that moves the picture up the screen
+    private int gaussProgram; // Shader program that blurs the scene behind the focused planet
+    private int gaussSceneHandler; // Shader uniform location for the scene texture
+    private int gaussRadiusHandler; // Shader uniform location for the blur radius in texture coordinates
 
     // Private instance variables - Eclipse replay
     private volatile EclipseData eclipse; // Eclipse being replayed, or null
@@ -368,6 +388,27 @@ public class Renderer implements GLSurfaceView.Renderer {
         venusCloudsVisible = visible;
     }
 
+    // Move the focused planet to the top of the screen, blur everything behind it and spin it, or put everything back
+    public synchronized void setPlanetFocus(boolean shifted, boolean blurred, boolean spinning) {
+        boolean active = shifted || blurred || spinning;
+        if (active && !focusAnglesSaved) {
+            // Remember the view so it can be restored afterwards
+            savedAzimuth = cameraAzimuth;
+            savedElevation = cameraElevation;
+            focusAnglesSaved = true;
+        } else if (!active && focusAnglesSaved) {
+            cameraAzimuth = savedAzimuth;
+            cameraElevation = savedElevation;
+            focusAnglesSaved = false;
+        }
+        if (!spinning) {
+            focusSpinAngle = 0.0f;
+        }
+        focusShifted = shifted;
+        focusBlurred = blurred;
+        focusSpinning = spinning;
+    }
+
     // Get the planet whose moons are framed, or NO_BODY
     public int getMoonsViewPlanet() {
         return moonsViewPlanet;
@@ -399,20 +440,11 @@ public class Renderer implements GLSurfaceView.Renderer {
             int target = targetOfSlot(slot);
             if (target == NO_BODY) continue;
 
-            float bodyX;
-            float bodyY;
-            float bodyRadius;
-            if (target == cameraTarget) {
-                bodyX = targetScreenX;
-                bodyY = targetScreenY;
-                bodyRadius = targetScreenRadius;
-            } else if (markers[slot * 4 + 3] != 0.0f) {
-                bodyX = markers[slot * 4];
-                bodyY = markers[slot * 4 + 1];
-                bodyRadius = markers[slot * 4 + 2];
-            } else {
-                continue;
-            }
+            // The focused body is not a target: tapping it pauses the simulation, only the markers of other bodies are tapped to fly
+            if (target == cameraTarget || markers[slot * 4 + 3] == 0.0f) continue;
+            float bodyX = markers[slot * 4];
+            float bodyY = markers[slot * 4 + 1];
+            float bodyRadius = markers[slot * 4 + 2];
             float distance = (float) Math.hypot(x - bodyX, y - bodyY);
             if (distance <= Math.max(minRadiusPx, bodyRadius) && distance < bestDistance) {
                 best = target;
@@ -517,9 +549,13 @@ public class Renderer implements GLSurfaceView.Renderer {
             updateTransition(frames);
         }
 
+        // The scene behind a focused planet is rendered offscreen and blurred, then the planet is drawn sharp on top
+        boolean gaussian = focusBlurAmount > 0.02f && blurFramebuffer != 0 && eclipse == null
+                && cameraTarget != SolarSystemData.SOLAR_SYSTEM;
+
         // During a transition, render the whole scene offscreen so the blur can be applied to the full frame
-        boolean applyBlur = isTransitioning && motionBlurIntensity > 0.01f && blurFramebuffer != 0;
-        GLES32.glBindFramebuffer(GLES32.GL_FRAMEBUFFER, applyBlur ? blurFramebuffer : 0);
+        boolean applyBlur = !gaussian && isTransitioning && motionBlurIntensity > 0.01f && blurFramebuffer != 0;
+        GLES32.glBindFramebuffer(GLES32.GL_FRAMEBUFFER, applyBlur || gaussian ? blurFramebuffer : 0);
         GLES32.glClear(GLES32.GL_COLOR_BUFFER_BIT | GLES32.GL_DEPTH_BUFFER_BIT);
 
         // The ground view of an eclipse is drawn on its own, without any of the 3D scene
@@ -542,10 +578,12 @@ public class Renderer implements GLSurfaceView.Renderer {
 
         // Draw the Sun and all planets in order from the Sun, the Moon right after Earth, then the major moons
         for (int body = 0; body < SolarSystemData.BODY_COUNT; body++) {
-            drawBody(body);
+            if (!gaussian || body != cameraTarget) {
+                drawBody(body);
+            }
         }
         for (int moon = 0; moon < SolarSystemData.MOON_COUNT; moon++) {
-            if (isMoonVisible(moon)) {
+            if (isMoonVisible(moon) && (!gaussian || SolarSystemData.MOON_FIRST + moon != cameraTarget)) {
                 drawMajorMoon(moon);
             }
         }
@@ -555,6 +593,18 @@ public class Renderer implements GLSurfaceView.Renderer {
             drawSmallBodies();
         }
 
+        if (gaussian) {
+            // No names or rings are drawn over the focused planet's blurred surroundings
+            clearMarkers();
+            drawGaussianPass();
+            GLES32.glClear(GLES32.GL_DEPTH_BUFFER_BIT);
+            if (cameraTarget >= SolarSystemData.MOON_FIRST) {
+                drawMajorMoon(cameraTarget - SolarSystemData.MOON_FIRST);
+            } else {
+                drawBody(cameraTarget);
+            }
+            return;
+        }
         updateMarkers();
 
         if (applyBlur) {
@@ -666,8 +716,21 @@ public class Renderer implements GLSurfaceView.Renderer {
     // Fill the orbit buffer with the orbit of a body as seen from the camera
     private void fillOrbitBuffer(int body) {
         orbitBuffer.position(0);
+
+        // The line is sampled densely around the body itself and more coarsely far away from it. At real scale one segment of an
+        // evenly sampled orbit is thousands of Mm long, which would cut several planet radii inside the true path up close
+        double currentAngle;
+        if (body == SolarSystemData.MOON) {
+            currentAngle = SolarSystemData.moonAlong(julianDate);
+        } else if (body >= SolarSystemData.MOON_FIRST) {
+            currentAngle = SolarSystemData.majorMoonAngle(body, julianDate);
+        } else {
+            currentAngle = SolarSystemData.solveEccentricAnomaly(body, julianDate);
+        }
         for (int i = 0; i < ORBIT_SEGMENTS; i++) {
-            double angle = i * 2.0 * Math.PI / ORBIT_SEGMENTS;
+            double spread = (double) i / ORBIT_SEGMENTS - 0.5;
+            double stretch = Math.abs(2.0 * spread);
+            double angle = currentAngle + Math.signum(spread) * stretch * stretch * stretch * Math.PI;
             if (body == SolarSystemData.MOON) {
                 // The Moon's orbit is a circle around Earth
                 SolarSystemData.moonOrbitPoint(julianDate, angle, scratchPosition);
@@ -778,6 +841,13 @@ public class Renderer implements GLSurfaceView.Renderer {
 
     // Advance the simulation clock by the elapsed real time and place every body at the simulated date
     private void updateSimulation(float deltaSeconds) {
+        // Fade the planet focus in and out and keep the focused planet spinning
+        float blend = Math.min(1.0f, deltaSeconds * focusAnimationSpeed);
+        focusShiftAmount += ((focusShifted ? 1.0f : 0.0f) - focusShiftAmount) * blend;
+        focusBlurAmount += ((focusBlurred ? 1.0f : 0.0f) - focusBlurAmount) * blend;
+        if (focusSpinning) {
+            focusSpinAngle = (focusSpinAngle + focusSpinDegreesPerSecond * deltaSeconds) % 360.0f;
+        }
         synchronized (this) {
             if (!isPaused) {
                 julianDate += deltaSeconds * timeRate / SolarSystemData.SECONDS_PER_DAY;
@@ -955,7 +1025,7 @@ public class Renderer implements GLSurfaceView.Renderer {
 
         // Calculate camera distance with collision detection
         double minDistance = focusRadius * getMinDistanceRadii(cameraTarget);
-        double cameraDistance = baseCameraDistance * focusRadius / zoomScale;
+        double cameraDistance = baseCameraDistance * focusRadius / (zoomScale * (1.0f - (1.0f - focusZoomFactor) * focusShiftAmount));
         if (cameraDistance < minDistance) {
             cameraDistance = minDistance;
             float maxZoomForDistance = baseCameraDistance / getMinDistanceRadii(cameraTarget);
@@ -995,6 +1065,14 @@ public class Renderer implements GLSurfaceView.Renderer {
 
         float ratio = (float) surfaceWidth / surfaceHeight;
         Matrix.perspectiveM(earthProjectionMatrix, 0, fieldOfView, ratio, nearPlane, farPlane);
+
+        // Move the picture up so the focused planet sits above the card
+        if (focusShiftAmount > 0.001f) {
+            Matrix.setIdentityM(shiftMatrix, 0);
+            shiftMatrix[13] = focusShiftNdc * focusShiftAmount;
+            Matrix.multiplyMM(scratchMatrix, 0, shiftMatrix, 0, earthProjectionMatrix, 0);
+            System.arraycopy(scratchMatrix, 0, earthProjectionMatrix, 0, 16);
+        }
         Matrix.multiplyMM(viewProjMatrix, 0, earthProjectionMatrix, 0, earthViewMatrix, 0);
     }
 
@@ -1023,7 +1101,7 @@ public class Renderer implements GLSurfaceView.Renderer {
     private void setLockedRotation(int body, int parent) {
         double towardParentX = bodyPositions[parent][0] - bodyPositions[body][0];
         double towardParentZ = bodyPositions[parent][2] - bodyPositions[body][2];
-        float lockDegrees = (float) Math.toDegrees(Math.atan2(towardParentZ, -towardParentX));
+        float lockDegrees = (float) Math.toDegrees(Math.atan2(towardParentZ, -towardParentX)) + focusSpinOffset(body);
         Matrix.setRotateM(rotationMatrix, 0, lockDegrees, 0.0f, 1.0f, 0.0f);
     }
 
@@ -1031,15 +1109,20 @@ public class Renderer implements GLSurfaceView.Renderer {
     private void updateRotation(int body) {
         if (body == SolarSystemData.EARTH) {
             // Earth spins by sidereal time around an axis tilted by the obliquity of the ecliptic
-            Matrix.setRotateM(scratchMatrix, 0, SolarSystemData.spinDegrees(body, julianDate), 0.0f, 1.0f, 0.0f);
+            Matrix.setRotateM(scratchMatrix, 0, SolarSystemData.spinDegrees(body, julianDate) + focusSpinOffset(body), 0.0f, 1.0f, 0.0f);
             Matrix.setRotateM(tiltMatrix, 0, (float) -SolarSystemData.OBLIQUITY_DEGREES, 1.0f, 0.0f, 0.0f);
             Matrix.multiplyMM(rotationMatrix, 0, tiltMatrix, 0, scratchMatrix, 0);
         } else if (body == SolarSystemData.MOON) {
             // The Moon is locked to its orbit, so its center face always points at Earth
             setLockedRotation(body, SolarSystemData.EARTH);
         } else {
-            Matrix.setRotateM(rotationMatrix, 0, SolarSystemData.spinDegrees(body, julianDate), 0.0f, 1.0f, 0.0f);
+            Matrix.setRotateM(rotationMatrix, 0, SolarSystemData.spinDegrees(body, julianDate) + focusSpinOffset(body), 0.0f, 1.0f, 0.0f);
         }
+    }
+
+    // Get the extra spin of a body while its planet info is shown (only the focused body spins)
+    private float focusSpinOffset(int body) {
+        return body == cameraTarget ? focusSpinAngle : 0.0f;
     }
 
     // Draw one body with its real size, position and rotation
@@ -1407,6 +1490,35 @@ public class Renderer implements GLSurfaceView.Renderer {
         blurSceneHandler = GLES32.glGetUniformLocation(blurProgram, "uScene");
         blurIntensityHandler = GLES32.glGetUniformLocation(blurProgram, "uBlurIntensity");
 
+        // Soft blur of the scene behind the focused planet: samples spread over a disc
+        @SuppressWarnings("SpellCheckingInspection")
+        String gaussFragmentCode =
+                "precision mediump float;" +
+                        "uniform sampler2D uScene;" +
+                        "uniform vec2 uRadius;" +
+                        "varying vec2 vTexCoord;" +
+                        "void main() {" +
+                        "  vec4 sum = texture2D(uScene, vTexCoord);" +
+                        "  for (int i = 0; i < 24; i++) {" +
+                        "    float r = sqrt((float(i) + 0.5) / 24.0);" +
+                        "    float a = float(i) * 2.39996;" +
+                        "    sum += texture2D(uScene, vTexCoord + vec2(cos(a), sin(a)) * r * uRadius);" +
+                        "  }" +
+                        "  gl_FragColor = vec4((sum / 25.0).rgb, 1.0);" +
+                        "}";
+        int gaussFragment = loadShader(GLES32.GL_FRAGMENT_SHADER, gaussFragmentCode);
+        gaussProgram = GLES32.glCreateProgram();
+        GLES32.glAttachShader(gaussProgram, vs);
+        GLES32.glAttachShader(gaussProgram, gaussFragment);
+        GLES32.glBindAttribLocation(gaussProgram, 0, "aPosition");
+        GLES32.glLinkProgram(gaussProgram);
+        GLES32.glGetProgramiv(gaussProgram, GLES32.GL_LINK_STATUS, linkStatus, 0);
+        if (linkStatus[0] == 0) {
+            android.util.Log.e("Globe3D.Renderer", "Blur program failed to link: " + GLES32.glGetProgramInfoLog(gaussProgram));
+        }
+        gaussSceneHandler = GLES32.glGetUniformLocation(gaussProgram, "uScene");
+        gaussRadiusHandler = GLES32.glGetUniformLocation(gaussProgram, "uRadius");
+
         float[] quad = {-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f};
         ByteBuffer bb = ByteBuffer.allocateDirect(quad.length * 4);
         bb.order(ByteOrder.nativeOrder());
@@ -1471,6 +1583,29 @@ public class Renderer implements GLSurfaceView.Renderer {
         GLES32.glVertexAttribPointer(blurPositionHandler, 2, GLES32.GL_FLOAT, false, 0, blurQuadBuffer);
         GLES32.glDrawArrays(GLES32.GL_TRIANGLE_STRIP, 0, 4);
         GLES32.glDisableVertexAttribArray(blurPositionHandler);
+
+        GLES32.glEnable(GLES32.GL_DEPTH_TEST);
+        GLES32.glEnable(GLES32.GL_BLEND);
+    }
+
+    // Draw the offscreen scene to the screen blurred, the focused planet is drawn sharp on top afterwards
+    private void drawGaussianPass() {
+        GLES32.glBindFramebuffer(GLES32.GL_FRAMEBUFFER, 0);
+        GLES32.glClear(GLES32.GL_COLOR_BUFFER_BIT | GLES32.GL_DEPTH_BUFFER_BIT);
+        GLES32.glDisable(GLES32.GL_DEPTH_TEST);
+        GLES32.glDisable(GLES32.GL_BLEND);
+
+        GLES32.glUseProgram(gaussProgram);
+        GLES32.glActiveTexture(GLES32.GL_TEXTURE0);
+        GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, blurColorTexture);
+        GLES32.glUniform1i(gaussSceneHandler, 0);
+        float radius = focusBlurRadiusDp * density * focusBlurAmount;
+        GLES32.glUniform2f(gaussRadiusHandler, radius / surfaceWidth, radius / surfaceHeight);
+
+        GLES32.glEnableVertexAttribArray(0);
+        GLES32.glVertexAttribPointer(0, 2, GLES32.GL_FLOAT, false, 0, blurQuadBuffer);
+        GLES32.glDrawArrays(GLES32.GL_TRIANGLE_STRIP, 0, 4);
+        GLES32.glDisableVertexAttribArray(0);
 
         GLES32.glEnable(GLES32.GL_DEPTH_TEST);
         GLES32.glEnable(GLES32.GL_BLEND);

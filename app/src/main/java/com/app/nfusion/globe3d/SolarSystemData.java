@@ -244,6 +244,20 @@ public final class SolarSystemData {
         moonOrbitPoint(julianDate, meanLongitude - node, out);
     }
 
+    // Get the angle of the Moon along its orbit measured from the ascending node (radians), as used by moonOrbitPoint
+    public static double moonAlong(double julianDate) {
+        double days = julianDate - J2000;
+        double meanLongitude = Math.toRadians(218.3164477 + 360.0 / MOON_ORBIT_PERIOD_DAYS * days);
+        double node = Math.toRadians(125.0445479 - 0.0529538083 * days);
+        return meanLongitude - node;
+    }
+
+    // Get the angle of a major moon along its circular orbit at a Julian date (radians), as used by moonPosition
+    public static double majorMoonAngle(int moonTarget, double julianDate) {
+        int moon = moonTarget - MOON_FIRST;
+        return Math.toRadians(MOON_PHASE_DEGREES[moon] + 360.0 * (julianDate - J2000) / MOON_PERIOD_DAYS[moon]);
+    }
+
     // Get a point on the Moon's mean orbit relative to Earth from the angle along the orbit measured from the ascending node (radians)
     public static void moonOrbitPoint(double julianDate, double along, double[] out) {
         double days = julianDate - J2000;

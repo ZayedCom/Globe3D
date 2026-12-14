@@ -90,4 +90,9 @@
     <string name="quiz_next">Next question</string>
     <string name="quiz_correct">Correct!</string>
     <string name="quiz_wrong">Not quite.</string>
+    <string name="quiz_finished">Quiz complete</string>
+    <string name="quiz_result">You scored %1$d points. Best score: %2$d</string>
+    <string name="quiz_play_again">Play again</string>
+    <string name="quiz_finish">Finish</string>
+    <string name="quiz_explanation">%1$s %2$s</string>
 </resources>
