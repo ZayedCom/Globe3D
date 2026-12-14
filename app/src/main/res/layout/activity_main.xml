@@ -33,6 +33,7 @@
         android:layout_centerHorizontal="true"
         android:layout_toStartOf="@id/btn_menu"
         android:layout_toEndOf="@id/btn_info"
+        android:clipChildren="false"
         android:elevation="8dp"
         android:gravity="center"
         android:orientation="vertical">
@@ -325,6 +326,100 @@
                 android:textSize="12sp" />
 
         </LinearLayout>
+
+    </LinearLayout>
+
+    <!-- Timeline Of The Eclipse Years, Above The Eclipse Panel (Hidden By Default) -->
+    <LinearLayout
+        android:id="@+id/eclipse_timeline"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_above="@id/eclipse_panel"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="8dp"
+        android:background="@drawable/bg_panel"
+        android:clickable="true"
+        android:elevation="12dp"
+        android:focusable="true"
+        android:orientation="vertical"
+        android:paddingStart="12dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="6dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:baselineAligned="false"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/btn_eclipse_prev"
+                android:layout_width="44dp"
+                android:layout_height="40dp"
+                android:background="@drawable/bg_chip_state"
+                android:contentDescription="@string/eclipse_previous"
+                android:scaleType="center"
+                android:src="@drawable/ic_arrow_left" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tv_eclipse_year"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="#FFFFFF"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tv_eclipse_year_detail"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="#B3FFFFFF"
+                    android:textSize="12sp" />
+
+            </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/btn_eclipse_next"
+                android:layout_width="44dp"
+                android:layout_height="40dp"
+                android:background="@drawable/bg_chip_state"
+                android:contentDescription="@string/eclipse_next"
+                android:scaleType="center"
+                android:src="@drawable/ic_arrow_right" />
+
+        </LinearLayout>
+
+        <com.google.android.material.slider.Slider
+            android:id="@+id/slider_eclipse_year"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:contentDescription="@string/eclipse_years"
+            android:stepSize="1"
+            android:valueFrom="0"
+            android:valueTo="1"
+            app:haloColor="#33FFFFFF"
+            app:thumbColor="#FFFFFF"
+            app:thumbHeight="24dp"
+            app:thumbTrackGapSize="0dp"
+            app:thumbWidth="24dp"
+            app:tickVisible="false"
+            app:trackColorActive="#40FFFFFF"
+            app:trackColorInactive="#40FFFFFF"
+            app:trackHeight="4dp"
+            app:trackStopIndicatorSize="0dp" />
 
     </LinearLayout>
 

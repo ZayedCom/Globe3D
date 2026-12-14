@@ -32,8 +32,8 @@ public class MarkerView extends View {
     private Renderer renderer; // Renderer that publishes the marker data of each frame
     private String[] names; // Display name of every marker slot
     private String cometDetail; // Line under the comet name
-    private String siteName = ""; // Name of the eclipse observer's site
-    private String siteDetail = ""; // Line under the name of the eclipse observer's site
+    private final String[] siteNames = new String[Renderer.MARKER_SITE_COUNT]; // Name of every marked eclipse site
+    private String siteDetail = ""; // Line under the name of an eclipse site
     private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG); // Paint for the ring markers
     private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG); // Paint for the body names
     private final Paint subLabelPaint = new Paint(Paint.ANTI_ALIAS_FLAG); // Paint for the line under a name
@@ -92,7 +92,7 @@ public class MarkerView extends View {
                 names[slot] = getContext().getString(R.string.asteroid_belt);
             } else if (slot == Renderer.MARKER_COMET) {
                 names[slot] = getContext().getString(R.string.comet);
-            } else if (slot == Renderer.MARKER_SITE) {
+            } else if (slot >= Renderer.MARKER_SITE_FIRST) {
                 names[slot] = "";
             } else if (slot >= Renderer.MARKER_MOON_FIRST) {
                 names[slot] = renderer.getBodyName(SolarSystemData.MOON_FIRST + slot - Renderer.MARKER_MOON_FIRST);
@@ -104,9 +104,11 @@ public class MarkerView extends View {
         invalidate();
     }
 
-    // Set the name and the line under it of the eclipse observer's site marker
-    public void setSiteLabel(String name, String detail) {
-        siteName = name;
+    // Set the names of the marked eclipse sites and the line under each of them
+    public void setSiteLabels(String[] names, String detail) {
+        for (int i = 0; i < siteNames.length; i++) {
+            siteNames[i] = i < names.length ? names[i] : "";
+        }
         siteDetail = detail;
     }
 
@@ -157,8 +159,11 @@ public class MarkerView extends View {
 
             float labelY = nameOnly && slot == Renderer.MARKER_BELT ? y
                     : y + edge + LABEL_GAP_DP * density + labelPaint.getTextSize();
-            canvas.drawText(slot == Renderer.MARKER_SITE ? siteName : names[slot], x, labelY, labelPaint);
-            String detail = slot == Renderer.MARKER_COMET ? cometDetail : slot == Renderer.MARKER_SITE ? siteDetail : null;
+            boolean isSite = slot >= Renderer.MARKER_SITE_FIRST;
+            String name = isSite ? siteNames[slot - Renderer.MARKER_SITE_FIRST] : names[slot];
+            if (name == null || (isSite && name.isEmpty())) continue;
+            canvas.drawText(name, x, labelY, labelPaint);
+            String detail = slot == Renderer.MARKER_COMET ? cometDetail : isSite ? siteDetail : null;
             if (detail != null) {
                 canvas.drawText(detail, x, labelY + subLabelPaint.getTextSize() + 2.0f * density, subLabelPaint);
             }

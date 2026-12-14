@@ -40,8 +40,9 @@ public class Renderer implements GLSurfaceView.Renderer {
     public static final int MARKER_BELT = SolarSystemData.BODY_COUNT; // Marker slot of the asteroid belt label
     public static final int MARKER_COMET = SolarSystemData.BODY_COUNT + 1; // Marker slot of the comet label
     public static final int MARKER_MOON_FIRST = SolarSystemData.BODY_COUNT + 2; // Marker slot of the first major moon
-    public static final int MARKER_COUNT = MARKER_MOON_FIRST + SolarSystemData.MOON_COUNT + 1; // Number of marker slots
-    public static final int MARKER_SITE = MARKER_COUNT - 1; // Marker slot of the eclipse observer site on Earth
+    public static final int MARKER_SITE_FIRST = MARKER_MOON_FIRST + SolarSystemData.MOON_COUNT; // Marker slot of the first eclipse site on Earth
+    public static final int MARKER_SITE_COUNT = 3; // Number of eclipse sites that can be marked at once (eclipses of one year)
+    public static final int MARKER_COUNT = MARKER_SITE_FIRST + MARKER_SITE_COUNT; // Number of marker slots
     private static final double BELT_LABEL_AU = 3.0; // Distance from the Sun of the point the belt label is attached to
 
     // Static constants - Timing
@@ -160,6 +161,9 @@ public class Renderer implements GLSurfaceView.Renderer {
     private final double[] eclipseAxisPoint = new double[3]; // Where the shadow axis crosses the fundamental plane, from Earth's center in render units
     private final double[] eclipseAxisDirection = new double[3]; // Direction of the shadow axis towards the Sun
     private final double[] eclipseSite = new double[3]; // Direction from Earth's center to the observer in world space
+    private volatile double[] eclipseSiteCoordinates = new double[0]; // Latitude and longitude in degrees of every marked eclipse site, the replayed eclipse first
+    private final double[][] eclipseSiteDirections = new double[MARKER_SITE_COUNT][3]; // Directions from Earth's center to every marked eclipse site in world space
+    private float eclipseSpinDegrees = 0.0f; // Spin of Earth that puts the shadow axis towards the Sun while an eclipse is replayed
     private final float[] eclipseRotation = new float[16]; // Rotation of Earth at the simulated date
     private final float[] shadowPointFloat = new float[3]; // Shadow axis point for the shader
     private final float[] shadowDirectionFloat = new float[3]; // Shadow axis direction for the shader
@@ -205,6 +209,11 @@ public class Renderer implements GLSurfaceView.Renderer {
     // Set the listener that is told about swipes while an eclipse is replayed
     public void setEclipseSwipeListener(EclipseSwipeListener listener) {
         eclipseSwipeListener = listener;
+    }
+
+    // Set the latitude and longitude in degrees of the sites to mark on Earth, the replayed eclipse first (up to three sites)
+    public void setEclipseSites(double[] latitudeLongitudePairs) {
+        eclipseSiteCoordinates = latitudeLongitudePairs.clone();
     }
 
     // Get the eclipse being replayed, or null
@@ -457,7 +466,7 @@ public class Renderer implements GLSurfaceView.Renderer {
     // Get the camera target a marker slot stands for, or NO_BODY for the belt and comet labels
     private static int targetOfSlot(int slot) {
         if (slot < SolarSystemData.BODY_COUNT) return slot;
-        if (slot >= MARKER_MOON_FIRST && slot < MARKER_SITE) return SolarSystemData.MOON_FIRST + slot - MARKER_MOON_FIRST;
+        if (slot >= MARKER_MOON_FIRST && slot < MARKER_SITE_FIRST) return SolarSystemData.MOON_FIRST + slot - MARKER_MOON_FIRST;
         return NO_BODY;
     }
 
@@ -881,6 +890,19 @@ public class Renderer implements GLSurfaceView.Renderer {
         double[] axis = {cosD * cosL, cosD * sinL, sinD};
         double[] point = {x * -sinL + y * (-sinD * cosL), x * cosL + y * (-sinD * sinL), y * cosD};
 
+        // Turn Earth so the shadow axis points at the Sun: the Earth-fixed axis must end up along the direction of the Sun
+        double[] earthToSun = {-bodyPositions[SolarSystemData.EARTH][0], -bodyPositions[SolarSystemData.EARTH][1], -bodyPositions[SolarSystemData.EARTH][2]};
+        double sunLength = Math.sqrt(earthToSun[0] * earthToSun[0] + earthToSun[1] * earthToSun[1] + earthToSun[2] * earthToSun[2]);
+        Matrix.setRotateM(tiltMatrix, 0, (float) SolarSystemData.OBLIQUITY_DEGREES, 1.0f, 0.0f, 0.0f); // The inverse of Earth's tilt
+        vectorScratch[0] = (float) (earthToSun[0] / sunLength);
+        vectorScratch[1] = (float) (earthToSun[1] / sunLength);
+        vectorScratch[2] = (float) (earthToSun[2] / sunLength);
+        vectorScratch[3] = 0.0f;
+        Matrix.multiplyMV(vectorResult, 0, tiltMatrix, 0, vectorScratch, 0);
+        double axisAngle = Math.atan2(cosD * sinL, -cosD * cosL); // Direction of the axis around Earth's pole in the sphere's own frame
+        double sunAngle = Math.atan2(vectorResult[2], vectorResult[0]);
+        eclipseSpinDegrees = (float) Math.toDegrees(axisAngle - sunAngle);
+
         // Rotate to world space with the same rotation Earth is drawn with
         updateRotation(SolarSystemData.EARTH);
         System.arraycopy(rotationMatrix, 0, eclipseRotation, 0, 16);
@@ -899,6 +921,15 @@ public class Renderer implements GLSurfaceView.Renderer {
         double longitude = Math.toRadians(data.observerLongitude);
         double[] observer = {Math.cos(latitude) * Math.cos(longitude), Math.cos(latitude) * Math.sin(longitude), Math.sin(latitude)};
         rotateEarthFixed(observer, eclipseSite, 1.0);
+
+        // Directions to every marked site (the replayed eclipse is the first one)
+        double[] sites = eclipseSiteCoordinates;
+        for (int site = 0; site < Math.min(sites.length / 2, MARKER_SITE_COUNT); site++) {
+            double siteLatitude = Math.toRadians(sites[site * 2]);
+            double siteLongitude = Math.toRadians(sites[site * 2 + 1]);
+            double[] earthFixed = {Math.cos(siteLatitude) * Math.cos(siteLongitude), Math.cos(siteLatitude) * Math.sin(siteLongitude), Math.sin(siteLatitude)};
+            rotateEarthFixed(earthFixed, eclipseSiteDirections[site], 1.0);
+        }
     }
 
     // Turn an Earth-fixed vector (x to longitude 0, y to longitude 90 east, z to the north pole) into world space, scaled
@@ -1108,8 +1139,9 @@ public class Renderer implements GLSurfaceView.Renderer {
     // Build the spin matrix of a body at the simulated date
     private void updateRotation(int body) {
         if (body == SolarSystemData.EARTH) {
-            // Earth spins by sidereal time around an axis tilted by the obliquity of the ecliptic
-            Matrix.setRotateM(scratchMatrix, 0, SolarSystemData.spinDegrees(body, julianDate) + focusSpinOffset(body), 0.0f, 1.0f, 0.0f);
+            // Earth spins by sidereal time (or as the eclipse replay needs) around an axis tilted by the obliquity of the ecliptic
+            float spin = eclipse != null ? eclipseSpinDegrees : SolarSystemData.spinDegrees(body, julianDate);
+            Matrix.setRotateM(scratchMatrix, 0, spin + focusSpinOffset(body), 0.0f, 1.0f, 0.0f);
             Matrix.setRotateM(tiltMatrix, 0, (float) -SolarSystemData.OBLIQUITY_DEGREES, 1.0f, 0.0f, 0.0f);
             Matrix.multiplyMM(rotationMatrix, 0, tiltMatrix, 0, scratchMatrix, 0);
         } else if (body == SolarSystemData.MOON) {
@@ -1287,17 +1319,19 @@ public class Renderer implements GLSurfaceView.Renderer {
             int target = targetOfSlot(slot);
             if (target == cameraTarget) continue;
 
-            if (slot == MARKER_SITE) {
-                // The eclipse observer's site shows on the side of Earth that faces the camera
-                if (eclipse != null) {
+            if (slot >= MARKER_SITE_FIRST) {
+                // The eclipse sites show on the side of Earth that faces the camera
+                int site = slot - MARKER_SITE_FIRST;
+                if (eclipse != null && site * 2 < eclipseSiteCoordinates.length) {
                     double[] earthPosition = bodyPositions[SolarSystemData.EARTH];
-                    double towardCamera = (cameraEyePosition[0] - earthPosition[0]) * eclipseSite[0]
-                            + (cameraEyePosition[1] - earthPosition[1]) * eclipseSite[1]
-                            + (cameraEyePosition[2] - earthPosition[2]) * eclipseSite[2];
+                    double[] direction = eclipseSiteDirections[site];
+                    double towardCamera = (cameraEyePosition[0] - earthPosition[0]) * direction[0]
+                            + (cameraEyePosition[1] - earthPosition[1]) * direction[1]
+                            + (cameraEyePosition[2] - earthPosition[2]) * direction[2];
                     double earthRadius = SolarSystemData.radiusUnits(SolarSystemData.EARTH);
                     if (towardCamera > earthRadius) {
-                        writeMarker(markers, slot, earthPosition[0] + eclipseSite[0] * earthRadius,
-                                earthPosition[1] + eclipseSite[1] * earthRadius, earthPosition[2] + eclipseSite[2] * earthRadius, 0.0, projectionScale);
+                        writeMarker(markers, slot, earthPosition[0] + direction[0] * earthRadius,
+                                earthPosition[1] + direction[1] * earthRadius, earthPosition[2] + direction[2] * earthRadius, 0.0, projectionScale);
                     }
                 }
                 continue;

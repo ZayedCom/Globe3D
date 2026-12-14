@@ -70,6 +70,11 @@
     <string name="eclipse_type_date">%1$s · %2$s</string>
     <string name="path_of_totality">path of totality</string>
     <string name="eclipse_local_time">%1$s %2$s</string>
+    <string name="eclipse_previous">Previous eclipse</string>
+    <string name="eclipse_next">Next eclipse</string>
+    <string name="eclipse_years">Years of total solar eclipses</string>
+    <string name="eclipse_year_detail">%1$s</string>
+    <string name="eclipse_year_count">%1$d total eclipses · %2$s</string>
     <string name="eclipse_replay_button">Replay</string>
 
     <!-- AR -->

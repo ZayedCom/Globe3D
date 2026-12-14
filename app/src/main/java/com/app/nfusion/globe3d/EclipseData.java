@@ -10,34 +10,46 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.text.DateFormatSymbols;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.GregorianCalendar;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.TimeZone;
 
-// Besselian elements of solar eclipses bundled in assets/eclipses.json, and the math that turns them into the shadow on Earth and the view from the ground
+// A total or hybrid solar eclipse: the Besselian elements that give the shadow on Earth and the view from the ground.
+// The elements of four eclipses are exact (bundled in assets/eclipses.json), the other eclipses of the catalog in
+// assets/total_eclipses.json get elements built from the catalog values of their point of greatest eclipse.
 public class EclipseData {
 
     // Static constants
-    private static final String ASSET_NAME = "eclipses.json"; // File with the bundled eclipses
+    private static final String EXACT_ASSET = "eclipses.json"; // File with the exact Besselian elements
+    private static final String CATALOG_ASSET = "total_eclipses.json"; // File with every total and hybrid eclipse of the catalog
     private static final double FLATTENING = 1.0 / 298.257; // Flattening of the Earth ellipsoid
     private static final double SCAN_STEP_HOURS = 20.0 / 3600.0; // Step used to find the contacts at the observer
     private static final double SCAN_SPAN_HOURS = 3.0; // How far around the reference time the contacts are searched
+    private static final double SHADOW_SPEED = 0.53; // Typical speed of the shadow axis along the fundamental plane (Earth radii per hour)
+    private static final double PENUMBRA_RADIUS = 0.5375; // Typical penumbra radius on the fundamental plane (Earth radii)
+    private static final double TAN_F1 = 0.00465; // Typical tangent of the penumbra cone angle
+    private static final double TAN_F2 = 0.00463; // Typical tangent of the umbra cone angle
 
     // Public instance variables
     public final String id; // Identifier such as 2026-08-12
-    public final String date; // ISO date of the eclipse
     public final String type; // Type such as Total solar eclipse
-    public final String observerName; // Region name of the ground observer, shown in the UI
+    public final String observerName; // Country where the eclipse is total the longest, shown in the UI
     public final String observerPlace; // Place of the ground observer
     public final double observerLatitude; // Latitude of the ground observer in degrees
     public final double observerLongitude; // Longitude of the ground observer in degrees (east positive)
     public final int timeZoneOffsetHours; // Offset of the local time of the observer from UTC
     public final String timeZoneName; // Name of the local time zone of the observer
+    public final int utYear; // Astronomical year of the greatest eclipse in UT (year 0 is 1 BC)
+    public final String displayDate; // Date of the greatest eclipse in UT for the UI, such as 12 Aug 2026 or 12 Aug 2000 BC
 
     // Private instance variables
-    private final double referenceHours; // Reference time t0 of the polynomials in hours (TD)
+    private final double referenceHours; // Reference time t0 of the polynomials in hours (TD) on the day of the catalog date
     private final double deltaTSeconds; // TD minus UT in seconds
     private final double[] x; // Polynomial of the x coordinate of the shadow axis (Earth radii)
     private final double[] y; // Polynomial of the y coordinate of the shadow axis (Earth radii)
@@ -47,45 +59,114 @@ public class EclipseData {
     private final double[] l2; // Polynomial of the umbra radius on the fundamental plane (negative for a total eclipse)
     private final double tanF1; // Tangent of the penumbra cone angle
     private final double tanF2; // Tangent of the umbra cone angle
-    private final double julianDayAtMidnight; // Julian date of 0h UT on the day of the eclipse
-
-    // Contact times at the observer in hours UT, 0 when the observer does not see that contact
-    private double firstContact; // C1: partial phase begins
+    private final double julianDayAtMidnight; // Julian date of 0h on the catalog date
+    private boolean contactsReady = false; // Whether the contacts at the observer were searched
+    private double firstContact; // C1: partial phase begins (hours on the catalog date, UT)
     private double secondContact; // C2: totality begins
     private double thirdContact; // C3: totality ends
     private double fourthContact; // C4: partial phase ends
     private double maximum; // Time of the greatest eclipse at the observer
 
-    // Create the eclipse from its parsed values and find its contacts at the observer
-    private EclipseData(JSONObject json) throws JSONException {
-        id = json.getString("id");
-        date = json.getString("date");
-        type = json.getString("type");
-        referenceHours = json.getDouble("t0");
-        deltaTSeconds = json.getDouble("deltaT");
-        x = readArray(json.getJSONArray("x"));
-        y = readArray(json.getJSONArray("y"));
-        d = readArray(json.getJSONArray("d"));
-        mu = readArray(json.getJSONArray("mu"));
-        l1 = readArray(json.getJSONArray("l1"));
-        l2 = readArray(json.getJSONArray("l2"));
-        tanF1 = json.getDouble("tanF1");
-        tanF2 = json.getDouble("tanF2");
-        JSONObject observer = json.getJSONObject("observer");
-        observerName = observer.getString("name");
+    // Create an eclipse with exact Besselian elements, the catalog entry supplies the type and the country
+    private EclipseData(JSONObject exact, JSONObject catalog) throws JSONException {
+        id = exact.getString("id");
+        type = typeName(catalog.getString("t"));
+        referenceHours = exact.getDouble("t0");
+        deltaTSeconds = exact.getDouble("deltaT");
+        x = readArray(exact.getJSONArray("x"));
+        y = readArray(exact.getJSONArray("y"));
+        d = readArray(exact.getJSONArray("d"));
+        mu = readArray(exact.getJSONArray("mu"));
+        l1 = readArray(exact.getJSONArray("l1"));
+        l2 = readArray(exact.getJSONArray("l2"));
+        tanF1 = exact.getDouble("tanF1");
+        tanF2 = exact.getDouble("tanF2");
+        JSONObject observer = exact.getJSONObject("observer");
+        observerName = catalog.getString("c");
         observerPlace = observer.getString("place");
         observerLatitude = observer.getDouble("lat");
         observerLongitude = observer.getDouble("lon");
         timeZoneOffsetHours = observer.getInt("tzOffsetHours");
         timeZoneName = observer.getString("tzName");
+        julianDayAtMidnight = julianDate(catalog.getInt("y"), catalog.getInt("m"), catalog.getInt("d"));
+        double[] ut = utDate(julianDayAtMidnight + (referenceHours - deltaTSeconds / 3600.0) / 24.0);
+        utYear = (int) ut[0];
+        displayDate = formatDate(ut);
+    }
 
-        // Julian date of midnight UT of the eclipse day, from the ISO date
-        String[] parts = date.split("-");
-        Calendar midnight = new GregorianCalendar(TimeZone.getTimeZone("UTC"));
-        midnight.clear();
-        midnight.set(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]) - 1, Integer.parseInt(parts[2]));
-        julianDayAtMidnight = SolarSystemData.julianDateFromMillis(midnight.getTimeInMillis());
-        findContacts();
+    // Create an eclipse from a catalog entry, with elements built so the shadow axis passes through its point of greatest eclipse
+    private EclipseData(JSONObject catalog) throws JSONException {
+        int year = catalog.getInt("y");
+        int month = catalog.getInt("m");
+        int day = catalog.getInt("d");
+        id = year + "-" + month + "-" + day;
+        type = typeName(catalog.getString("t"));
+        referenceHours = catalog.getDouble("td");
+        deltaTSeconds = catalog.getDouble("dt");
+        julianDayAtMidnight = julianDate(year, month, day);
+        double greatest = julianDayAtMidnight + referenceHours / 24.0;
+        double latitude = Math.toRadians(catalog.getDouble("lat"));
+        double longitude = Math.toRadians(catalog.getDouble("lon"));
+        double gamma = catalog.getDouble("g");
+
+        // The Sun's declination and ecliptic longitude, and the node of the Moon, set the direction the shadow drifts
+        double t = (greatest - 2451545.0) / 36525.0;
+        double l0 = 280.46646 + 36000.76983 * t + 0.0003032 * t * t;
+        double m = Math.toRadians(357.52911 + 35999.05029 * t - 0.0001537 * t * t);
+        double c = (1.914602 - 0.004817 * t - 0.000014 * t * t) * Math.sin(m) + (0.019993 - 0.000101 * t) * Math.sin(2.0 * m)
+                + 0.000289 * Math.sin(3.0 * m);
+        double sunLongitude = Math.toRadians(l0 + c);
+        double obliquity = Math.toRadians(23.4392911 - 0.0130042 * t);
+        double declination = Math.asin(Math.sin(obliquity) * Math.sin(sunLongitude));
+        double node = Math.toRadians(125.04452 - 1934.136261 * t + 0.0020708 * t * t);
+        double yVelocity = SHADOW_SPEED * Math.sin(obliquity) * Math.cos(sunLongitude) / Math.cos(declination)
+                + 0.05 * Math.signum(Math.cos(sunLongitude - node));
+
+        // Longitude of the shadow axis from the distance of the axis to Earth's center (gamma) and the catalog point
+        double zeta = Math.sqrt(Math.max(0.0, 1.0 - gamma * gamma));
+        double cosH = Math.clamp((zeta - Math.sin(latitude) * Math.sin(declination)) / (Math.cos(latitude) * Math.cos(declination)), -1.0, 1.0);
+        double hourAngle = Math.acos(cosH);
+        double wanted = -Math.signum(yVelocity) * Math.signum(gamma == 0.0 ? 1.0 : gamma);
+        if (Math.sin(hourAngle) * wanted < 0.0) {
+            hourAngle = -hourAngle;
+        }
+        double mu0 = hourAngle - longitude;
+
+        // Position of the catalog point on the fundamental plane is where the axis is at the time of greatest eclipse
+        double axisLongitude = -mu0;
+        double xi0 = Math.cos(latitude) * (-Math.cos(longitude) * Math.sin(axisLongitude) + Math.sin(longitude) * Math.cos(axisLongitude));
+        double eta0 = Math.cos(latitude) * Math.cos(longitude) * (-Math.sin(declination) * Math.cos(axisLongitude))
+                + Math.cos(latitude) * Math.sin(longitude) * (-Math.sin(declination) * Math.sin(axisLongitude))
+                + Math.sin(latitude) * Math.cos(declination);
+        x = new double[]{xi0, SHADOW_SPEED};
+        y = new double[]{eta0, yVelocity};
+        d = new double[]{Math.toDegrees(declination)};
+        mu = new double[]{Math.toDegrees(mu0), 15.0};
+
+        // Umbra radius from the magnitude at the point of greatest eclipse, where the Sun is catalog altitude high
+        double sunHeight = Math.sin(Math.toRadians(catalog.getDouble("alt")));
+        double penumbraThere = PENUMBRA_RADIUS - sunHeight * TAN_F1;
+        double umbraThere = penumbraThere * (1.0 / catalog.getDouble("mag") - 1.0);
+        l1 = new double[]{PENUMBRA_RADIUS};
+        l2 = new double[]{umbraThere + sunHeight * TAN_F2};
+        tanF1 = TAN_F1;
+        tanF2 = TAN_F2;
+
+        // The ground observer is the place inside the country where the eclipse is total the longest
+        observerName = catalog.getString("c");
+        observerPlace = observerName;
+        observerLatitude = catalog.getDouble("sl");
+        observerLongitude = catalog.getDouble("so");
+        timeZoneOffsetHours = (int) Math.round(observerLongitude / 15.0);
+        timeZoneName = "UTC" + (timeZoneOffsetHours >= 0 ? "+" : "") + timeZoneOffsetHours;
+        double[] ut = utDate(greatest - deltaTSeconds / 86400.0);
+        utYear = (int) ut[0];
+        displayDate = formatDate(ut);
+    }
+
+    // Get the readable type of catalog type letter
+    private static String typeName(String letter) {
+        return "H".equals(letter) ? "Hybrid solar eclipse" : "Total solar eclipse";
     }
 
     // Read a JSON array of numbers
@@ -97,24 +178,76 @@ public class EclipseData {
         return values;
     }
 
-    // Load every bundled eclipse from the assets
+    // Julian date of a calendar date (Julian calendar before 1582-10-15, like the NASA catalog) at 0h
+    private static double julianDate(int year, int month, int day) {
+        int y = year;
+        int m = month;
+        if (m <= 2) {
+            y -= 1;
+            m += 12;
+        }
+        boolean gregorian = year > 1582 || (year == 1582 && (month > 10 || (month == 10 && day >= 15)));
+        int a = Math.floorDiv(y, 100);
+        int b = gregorian ? 2 - a + Math.floorDiv(a, 4) : 0;
+        return Math.floor(365.25 * (y + 4716)) + Math.floor(30.6001 * (m + 1)) + day + b - 1524.5;
+    }
+
+    // Get the calendar date of a Julian date in UT as {astronomical year, month 1 to 12, day}
+    private static double[] utDate(double julianDate) {
+        Calendar calendar = new GregorianCalendar(TimeZone.getTimeZone("UTC"), Locale.US);
+        calendar.setTimeInMillis(SolarSystemData.millisFromJulianDate(julianDate));
+        int yearOfEra = calendar.get(Calendar.YEAR);
+        int astronomical = calendar.get(Calendar.ERA) == GregorianCalendar.BC ? 1 - yearOfEra : yearOfEra;
+        return new double[]{astronomical, calendar.get(Calendar.MONTH) + 1, calendar.get(Calendar.DAY_OF_MONTH)};
+    }
+
+    // Format a date as 12 Aug 2026, or 12 Aug 2000 BC for years before year 1
+    private static String formatDate(double[] date) {
+        String[] months = new DateFormatSymbols(Locale.getDefault()).getShortMonths();
+        int year = (int) date[0];
+        String yearText = year >= 1 ? String.valueOf(year) : (1 - year) + " BC";
+        return (int) date[2] + " " + months[(int) date[1] - 1] + " " + yearText;
+    }
+
+    // Format an astronomical year for the UI, such as 2026 or 2000 BC
+    public static String formatYear(int year) {
+        return year >= 1 ? String.valueOf(year) : (1 - year) + " BC";
+    }
+
+    // Load every bundled eclipse, the four with exact elements first replaced in place, in date order
     public static List<EclipseData> loadAll(Context context) {
         List<EclipseData> list = new ArrayList<>();
-        try (InputStream stream = context.getAssets().open(ASSET_NAME)) {
+        try {
+            Map<String, JSONObject> exact = new HashMap<>();
+            JSONArray exactArray = new JSONObject(readAsset(context, EXACT_ASSET)).getJSONArray("eclipses");
+            for (int i = 0; i < exactArray.length(); i++) {
+                JSONObject item = exactArray.getJSONObject(i);
+                exact.put(item.getString("id"), item);
+            }
+            JSONArray catalog = new JSONObject(readAsset(context, CATALOG_ASSET)).getJSONArray("eclipses");
+            for (int i = 0; i < catalog.length(); i++) {
+                JSONObject entry = catalog.getJSONObject(i);
+                String key = String.format(Locale.US, "%04d-%02d-%02d", entry.getInt("y"), entry.getInt("m"), entry.getInt("d"));
+                JSONObject exactItem = exact.get(key);
+                list.add(exactItem != null ? new EclipseData(exactItem, entry) : new EclipseData(entry));
+            }
+        } catch (IOException | JSONException e) {
+            android.util.Log.e("Globe3D.EclipseData", "Could not read the eclipse data", e);
+        }
+        return list;
+    }
+
+    // Read a text asset
+    private static String readAsset(Context context, String name) throws IOException {
+        try (InputStream stream = context.getAssets().open(name)) {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            byte[] buffer = new byte[4096];
+            byte[] buffer = new byte[8192];
             int read;
             while ((read = stream.read(buffer)) != -1) {
                 bytes.write(buffer, 0, read);
             }
-            JSONArray array = new JSONObject(bytes.toString(StandardCharsets.UTF_8.name())).getJSONArray("eclipses");
-            for (int i = 0; i < array.length(); i++) {
-                list.add(new EclipseData(array.getJSONObject(i)));
-            }
-        } catch (IOException | JSONException e) {
-            android.util.Log.e("Globe3D.EclipseData", "Could not read " + ASSET_NAME, e);
+            return bytes.toString(StandardCharsets.UTF_8.name());
         }
-        return list;
     }
 
     // Evaluate a polynomial with the coefficients in ascending order
@@ -132,14 +265,19 @@ public class EclipseData {
         return hoursUt + deltaTSeconds / 3600.0 - referenceHours;
     }
 
-    // Get the Julian date (UT) of a time in hours UT on the eclipse day
+    // Get the Julian date (UT) of a time in hours on the day of the catalog date
     public double julianDateOfHours(double hoursUt) {
         return julianDayAtMidnight + hoursUt / 24.0;
     }
 
-    // Get the time in hours UT on the eclipse day of a Julian date
+    // Get the time in hours on the day of the catalog date of a Julian date (UT)
     public double hoursOfJulianDate(double julianDate) {
         return (julianDate - julianDayAtMidnight) * 24.0;
+    }
+
+    // Get the Julian date (UT) of the greatest eclipse
+    public double getGreatestJulianDate() {
+        return julianDayAtMidnight + (referenceHours - deltaTSeconds / 3600.0) / 24.0;
     }
 
     // Get x, y, d (radians), mu (radians), l1, l2 of the shadow at a Julian date (UT)
@@ -185,7 +323,7 @@ public class EclipseData {
         out[5] = v;
     }
 
-    // Scan the day around the reference time for the contacts and the maximum at the observer
+    // Scan the hours around the greatest eclipse for the contacts and the maximum at the observer
     private void findContacts() {
         double[] c = new double[6];
         double best = Double.MAX_VALUE;
@@ -195,9 +333,8 @@ public class EclipseData {
         double fourth = 0.0;
         boolean wasPartial = false;
         boolean wasTotal = false;
-        double start = referenceHours - deltaTSeconds / 3600.0 - SCAN_SPAN_HOURS;
-        double end = referenceHours - deltaTSeconds / 3600.0 + SCAN_SPAN_HOURS;
-        for (double hours = start; hours <= end; hours += SCAN_STEP_HOURS) {
+        double center = referenceHours - deltaTSeconds / 3600.0;
+        for (double hours = center - SCAN_SPAN_HOURS; hours <= center + SCAN_SPAN_HOURS; hours += SCAN_STEP_HOURS) {
             localCircumstances(julianDateOfHours(hours), c);
             if (c[0] < best) {
                 best = c[0];
@@ -216,30 +353,43 @@ public class EclipseData {
         secondContact = second;
         thirdContact = third;
         fourthContact = fourth;
+        contactsReady = true;
     }
 
-    // Get the time in hours UT when the partial phase begins at the observer
+    // Search the contacts the first time one of them is needed
+    private void ensureContacts() {
+        if (!contactsReady) {
+            findContacts();
+        }
+    }
+
+    // Get the time in hours when the partial phase begins at the observer
     public double getFirstContact() {
+        ensureContacts();
         return firstContact;
     }
 
-    // Get the time in hours UT when totality begins at the observer
+    // Get the time in hours when totality begins at the observer
     public double getSecondContact() {
+        ensureContacts();
         return secondContact;
     }
 
-    // Get the time in hours UT when totality ends at the observer
+    // Get the time in hours when totality ends at the observer
     public double getThirdContact() {
+        ensureContacts();
         return thirdContact;
     }
 
-    // Get the time in hours UT when the partial phase ends at the observer
+    // Get the time in hours when the partial phase ends at the observer
     public double getFourthContact() {
+        ensureContacts();
         return fourthContact;
     }
 
-    // Get the time in hours UT of the greatest eclipse at the observer
+    // Get the time in hours of the greatest eclipse at the observer
     public double getMaximum() {
+        ensureContacts();
         return maximum;
     }
 }

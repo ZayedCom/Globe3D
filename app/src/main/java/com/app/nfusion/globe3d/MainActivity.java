@@ -63,6 +63,8 @@ import java.nio.charset.StandardCharsets;
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -150,7 +152,15 @@ public class MainActivity extends ComponentActivity {
     private Slider eclipseSlider; // Scrubber of the eclipse replay
     private ContactTicksView contactTicks; // Labels of the contacts under the scrubber
     private ImageButton btnEclipsePlay; // Play and pause button of the eclipse replay
-    private List<EclipseData> eclipses = new ArrayList<>(); // Eclipses bundled with the app
+    private List<EclipseData> eclipses = new ArrayList<>(); // Total eclipses bundled with the app, in date order
+    private final List<Integer> eclipseYears = new ArrayList<>(); // Distinct years that have a total eclipse, in order
+    private final List<Integer> eclipseYearStart = new ArrayList<>(); // Index of the first eclipse of each year in the list
+    private boolean eclipseLoading = false; // Whether the eclipses are being read in the background
+    private boolean eclipseYearUpdating = false; // Whether the code, not the user, is moving the year slider
+    private LinearLayout eclipseTimeline; // Timeline above the eclipse panel to move through the years
+    private TextView tvEclipseYear; // Year of the eclipse being replayed
+    private TextView tvEclipseYearDetail; // Countries of the total eclipses of that year
+    private Slider eclipseYearSlider; // Slider that moves through the years
     private boolean eclipseActive = false; // Whether the eclipse replay is open
     private boolean eclipseSliderTouched = false; // Whether the user is dragging the eclipse scrubber
     private int eclipseIndex = 0; // Index of the eclipse being replayed
@@ -463,6 +473,27 @@ public class MainActivity extends ComponentActivity {
         replay.setImageTintList(getColorStateList(R.color.tint_on_selected));
         btnEclipsePlay.setImageTintList(getColorStateList(R.color.tint_on_selected));
 
+        // Timeline of the years above the panel
+        eclipseTimeline = findViewById(R.id.eclipse_timeline);
+        tvEclipseYear = findViewById(R.id.tv_eclipse_year);
+        tvEclipseYearDetail = findViewById(R.id.tv_eclipse_year_detail);
+        eclipseYearSlider = findViewById(R.id.slider_eclipse_year);
+        ImageButton previous = findViewById(R.id.btn_eclipse_prev);
+        ImageButton next = findViewById(R.id.btn_eclipse_next);
+        previous.setImageTintList(getColorStateList(R.color.tint_on_selected));
+        next.setImageTintList(getColorStateList(R.color.tint_on_selected));
+        previous.setOnClickListener(v -> cycleEclipse(false));
+        next.setOnClickListener(v -> cycleEclipse(true));
+        eclipseYearSlider.addOnChangeListener((slider, value, fromUser) -> {
+            if (!fromUser || eclipseYearUpdating || !eclipseActive || eclipseYears.isEmpty()) return;
+            int position = Math.clamp(Math.round(value), 0, eclipseYears.size() - 1);
+            // Stay on the eclipse when it already is in the year
+            if (eclipses.get(eclipseIndex).utYear != eclipseYears.get(position)) {
+                eclipseIndex = eclipseYearStart.get(position);
+                configureEclipse(eclipseIndex);
+            }
+        });
+
         segmentEclipseSpace.setOnClickListener(v -> renderer.setEclipse(eclipses.get(eclipseIndex), false));
         segmentEclipseGround.setOnClickListener(v -> renderer.setEclipse(eclipses.get(eclipseIndex), true));
         replay.setOnClickListener(v -> replayEclipse());
@@ -495,12 +526,39 @@ public class MainActivity extends ComponentActivity {
         });
     }
 
-    // Open the eclipse replay with the first bundled eclipse, the simulated time is restored when it ends
+    // Read every total eclipse in the background, then open the replay, the list has about 3,700 eclipses
+    private void loadEclipses() {
+        if (eclipseLoading) return;
+        eclipseLoading = true;
+        new Thread(() -> {
+            List<EclipseData> loaded = EclipseData.loadAll(this);
+            loaded.sort(Comparator.comparingDouble(EclipseData::getGreatestJulianDate));
+            runOnUiThread(() -> {
+                eclipseLoading = false;
+                if (loaded.isEmpty()) return;
+                eclipses = loaded;
+                eclipseYears.clear();
+                eclipseYearStart.clear();
+                for (int i = 0; i < eclipses.size(); i++) {
+                    int year = eclipses.get(i).utYear;
+                    if (eclipseYears.isEmpty() || eclipseYears.get(eclipseYears.size() - 1) != year) {
+                        eclipseYears.add(year);
+                        eclipseYearStart.add(i);
+                    }
+                }
+                eclipseYearSlider.setValueFrom(0.0f);
+                eclipseYearSlider.setValueTo(Math.max(1, eclipseYears.size() - 1));
+                startEclipse();
+            });
+        }).start();
+    }
+
+    // Open the replay with the eclipse nearest to the simulated date, the simulated time is restored when it ends
     private void startEclipse() {
         if (renderer == null) return;
         if (eclipses.isEmpty()) {
-            eclipses = EclipseData.loadAll(this);
-            if (eclipses.isEmpty()) return;
+            loadEclipses();
+            return;
         }
         closePanels();
         hideSwipeHint(); // The hint would overlap the bottom panel
@@ -508,8 +566,19 @@ public class MainActivity extends ComponentActivity {
         savedTimeRate = renderer.getTimeRate();
         savedPaused = renderer.isPaused();
         eclipseActive = true;
+
+        // Start with the eclipse nearest to the simulated date
         eclipseIndex = 0;
+        double nearest = Double.MAX_VALUE;
+        for (int i = 0; i < eclipses.size(); i++) {
+            double distance = Math.abs(eclipses.get(i).getGreatestJulianDate() - savedJulianDate);
+            if (distance < nearest) {
+                nearest = distance;
+                eclipseIndex = i;
+            }
+        }
         eclipsePanel.setVisibility(View.VISIBLE);
+        eclipseTimeline.setVisibility(View.VISIBLE);
         configureEclipse(eclipseIndex);
     }
 
@@ -518,11 +587,13 @@ public class MainActivity extends ComponentActivity {
         if (!eclipseActive) return;
         eclipseActive = false;
         eclipsePanel.setVisibility(View.GONE);
+        eclipseTimeline.setVisibility(View.GONE);
         renderer.setEclipse(null, false);
+        renderer.setEclipseSites(new double[0]);
         renderer.setJulianDate(savedJulianDate);
         renderer.setTimeRate(savedTimeRate);
         renderer.setPaused(savedPaused);
-        ((MarkerView) findViewById(R.id.marker_view)).setSiteLabel("", "");
+        ((MarkerView) findViewById(R.id.marker_view)).setSiteLabels(new String[0], "");
     }
 
     // Show another eclipse when the user swipes while the replay is open
@@ -563,7 +634,35 @@ public class MainActivity extends ComponentActivity {
 
         tvEclipseTitle.setText(getString(R.string.totality_over, data.observerName));
         segmentEclipseGround.setText(getString(R.string.from_place, data.observerName));
-        ((MarkerView) findViewById(R.id.marker_view)).setSiteLabel(data.observerName, getString(R.string.path_of_totality));
+
+        // The country of this eclipse and the countries of the other eclipses of the same year get a dot on Earth
+        List<String> names = new ArrayList<>();
+        double[] sites = new double[Renderer.MARKER_SITE_COUNT * 2];
+        names.add(data.observerName);
+        sites[0] = data.observerLatitude;
+        sites[1] = data.observerLongitude;
+        for (int i = 0; i < eclipses.size() && names.size() < Renderer.MARKER_SITE_COUNT; i++) {
+            EclipseData other = eclipses.get(i);
+            if (i != index && other.utYear == data.utYear) {
+                sites[names.size() * 2] = other.observerLatitude;
+                sites[names.size() * 2 + 1] = other.observerLongitude;
+                names.add(other.observerName);
+            }
+        }
+        renderer.setEclipseSites(Arrays.copyOf(sites, names.size() * 2));
+        ((MarkerView) findViewById(R.id.marker_view)).setSiteLabels(names.toArray(new String[0]), getString(R.string.path_of_totality));
+
+        // The timeline shows the year and where the eclipses of that year are total
+        int yearPosition = Math.max(0, eclipseYears.indexOf(data.utYear));
+        eclipseYearUpdating = true;
+        eclipseYearSlider.setValue(yearPosition);
+        eclipseYearUpdating = false;
+        tvEclipseYear.setText(EclipseData.formatYear(data.utYear));
+        int yearEnd = yearPosition + 1 < eclipseYearStart.size() ? eclipseYearStart.get(yearPosition + 1) : eclipses.size();
+        int yearCount = yearEnd - eclipseYearStart.get(yearPosition);
+        tvEclipseYearDetail.setText(yearCount > 1
+                ? getString(R.string.eclipse_year_count, yearCount, String.join(", ", names))
+                : getString(R.string.eclipse_year_detail, data.observerName));
         renderer.setEclipse(data, false);
         replayEclipse();
     }
@@ -611,18 +710,7 @@ public class MainActivity extends ComponentActivity {
     // Get the type and date of the eclipse being replayed as text such as Total solar eclipse · 12 Aug 2026
     private String getEclipseSubtitle() {
         EclipseData data = eclipses.get(eclipseIndex);
-        String dateText = data.date;
-        try {
-            SimpleDateFormat parser = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
-            parser.setTimeZone(TimeZone.getTimeZone("UTC"));
-            Date parsed = parser.parse(data.date);
-            if (parsed != null) {
-                dateText = utcDateFormat.format(parsed);
-            }
-        } catch (java.text.ParseException e) {
-            android.util.Log.w("Globe3D.MainActivity", "Could not parse the eclipse date " + data.date, e);
-        }
-        return getString(R.string.eclipse_type_date, data.type, dateText);
+        return getString(R.string.eclipse_type_date, data.type, data.displayDate);
     }
 
     // Set the rate of the simulation clock and make sure it is running
@@ -1442,6 +1530,7 @@ public class MainActivity extends ComponentActivity {
         View moons = findViewById(R.id.moons_panel);
         View time = findViewById(R.id.time_panel);
         View eclipsePanelView = findViewById(R.id.eclipse_panel);
+        View eclipseTimelineView = findViewById(R.id.eclipse_timeline);
         View performanceText = findViewById(R.id.tv_performance_info);
         View menuButton = findViewById(R.id.btn_menu);
         View menuItemsContainer = findViewById(R.id.menu_container);
@@ -1457,6 +1546,7 @@ public class MainActivity extends ComponentActivity {
         final int[] moonsBase = marginsOf(moons);
         final int[] timeBase = marginsOf(time);
         final int[] eclipseBase = marginsOf(eclipsePanelView);
+        final int[] timelineBase = marginsOf(eclipseTimelineView);
         final int[] performanceTextBase = marginsOf(performanceText);
         final int[] menuButtonBase = marginsOf(menuButton);
         final int[] menuItemsBase = marginsOf(menuItemsContainer);
@@ -1490,6 +1580,8 @@ public class MainActivity extends ComponentActivity {
                     timeBase[2] + endInset, timeBase[3] + bars.bottom);
             applyMargins(eclipsePanelView, eclipseBase[0] + startInset, eclipseBase[1],
                     eclipseBase[2] + endInset, eclipseBase[3] + bars.bottom);
+            applyMargins(eclipseTimelineView, timelineBase[0] + startInset, timelineBase[1],
+                    timelineBase[2] + endInset, timelineBase[3]);
             applyMargins(performanceText, performanceTextBase[0] + startInset, performanceTextBase[1],
                     performanceTextBase[2], performanceTextBase[3]);
             applyMargins(menuButton, menuButtonBase[0], menuButtonBase[1] + bars.top,
