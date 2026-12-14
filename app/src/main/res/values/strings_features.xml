@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Menu (icon only; these are contentDescription / tooltip text) -->
+    <string name="menu_open">Open menu</string>
+    <string name="menu_close">Close menu</string>
+    <string name="menu_planet_info">Planet info</string>
+    <string name="menu_time">Time controls</string>
+    <string name="menu_layers">Layers</string>
+    <string name="menu_eclipses">Eclipses</string>
+    <string name="menu_ar">AR view</string>
+    <string name="menu_quiz">Quiz</string>
+
+    <!-- Live sky / date slider -->
+    <string name="solar_system">Solar System</string>
+    <string name="positions_on_date">Real scale · positions on %1$s</string>
+    <string name="days_from_today">+%1$d days from today</string>
+    <string name="now">Now</string>
+    <string name="slider_today">Today · %1$s</string>
+    <string name="slider_one_year">+1 year</string>
+    <string name="slider_two_years">+2 years</string>
+
+    <!-- Planet card -->
+    <string name="quick_facts">Quick Facts</string>
+    <string name="all_details">All details</string>
+    <string name="show_moons">Show moons</string>
+
+    <!-- Moons -->
+    <string name="major_moons">%1$d major moons</string>
+    <string name="tap_moon_hint">Tap a moon to fly to it</string>
+
+    <!-- Layers -->
+    <string name="layers">Layers</string>
+    <string name="layer_orbits">Orbits</string>
+    <string name="layer_asteroid_belt">Asteroid belt</string>
+    <string name="layer_comets">Comets</string>
+    <string name="layer_moons">Moons</string>
+    <string name="layer_labels">Labels</string>
+    <string name="layer_atmosphere_glow">Atmosphere glow</string>
+    <string name="layer_clouds">Clouds</string>
+    <string name="layer_city_lights">City lights</string>
+    <string name="surface">Surface</string>
+    <string name="atmosphere">Atmosphere</string>
+
+    <!-- Time controls -->
+    <string name="speed_1x">1×</string>
+    <string name="speed_100x">100×</string>
+    <string name="speed_10000x">10,000×</string>
+    <string name="speed_live">Live</string>
+    <string name="time_status">%1$s · %2$s speed</string>
+    <string name="paused">paused</string>
+
+    <!-- Eclipse replay -->
+    <string name="eclipse_replay">Eclipse Replay</string>
+    <string name="from_space">From space</string>
+    <string name="from_ground">From Spain</string>
+    <string name="totality_over">Totality over %1$s</string>
+
+    <!-- AR -->
+    <string name="ar_view">AR View</string>
+    <string name="ar_find_surface">Move your phone to find a surface</string>
+    <string name="ar_tap_to_place">Surface found. Tap to place</string>
+    <string name="ar_pinch_hint">Pinch to resize · drag to move</string>
+    <string name="ar_real_speed">Real speed</string>
+
+    <!-- Quiz -->
+    <string name="quiz">Quiz</string>
+    <string name="quiz_progress">Question %1$d of %2$d</string>
+    <string name="quiz_score">%1$d · streak %2$d</string>
+    <string name="quiz_next">Next question</string>
+    <string name="quiz_correct">Correct!</string>
+    <string name="quiz_wrong">Not quite.</string>
+</resources>

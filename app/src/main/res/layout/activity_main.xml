@@ -25,7 +25,7 @@
         android:layout_alignParentTop="true"
         android:layout_centerHorizontal="true"
         android:layout_toEndOf="@id/btn_performance"
-        android:layout_toStartOf="@id/btn_info"
+        android:layout_toStartOf="@id/btn_menu"
         android:layout_marginTop="28dp"
         android:ellipsize="end"
         android:gravity="center"
@@ -74,21 +74,101 @@
         android:shadowDy="1"
         android:shadowRadius="2" />
 
-    <!-- Info Button (Top Right) -->
+    <!-- Menu Button (Top Right) -->
     <ImageButton
-        android:id="@+id/btn_info"
+        android:id="@+id/btn_menu"
         android:layout_width="48dp"
         android:layout_height="48dp"
         android:layout_alignParentTop="true"
         android:layout_alignParentEnd="true"
         android:layout_marginTop="16dp"
         android:layout_marginEnd="16dp"
-        android:background="@drawable/bg_button"
-        android:contentDescription="@string/planet_info"
+        android:background="@drawable/bg_button_state"
+        android:contentDescription="@string/menu_open"
         android:elevation="8dp"
         android:padding="8dp"
         android:scaleType="fitCenter"
-        android:src="@drawable/ic_planet_info" />
+        android:src="@drawable/ic_menu_more" />
+
+    <!-- Menu Items (Below Menu Button, Collapsed By Default) -->
+    <LinearLayout
+        android:id="@+id/menu_container"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_below="@id/btn_menu"
+        android:layout_alignParentEnd="true"
+        android:layout_marginTop="16dp"
+        android:layout_marginEnd="16dp"
+        android:elevation="8dp"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <ImageButton
+            android:id="@+id/btn_menu_info"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/bg_button_state"
+            android:contentDescription="@string/menu_planet_info"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_planet_info" />
+
+        <ImageButton
+            android:id="@+id/btn_menu_time"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_button_state"
+            android:contentDescription="@string/menu_time"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_time" />
+
+        <ImageButton
+            android:id="@+id/btn_menu_layers"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_button_state"
+            android:contentDescription="@string/menu_layers"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_layers" />
+
+        <ImageButton
+            android:id="@+id/btn_menu_eclipse"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_button_state"
+            android:contentDescription="@string/menu_eclipses"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_eclipse" />
+
+        <ImageButton
+            android:id="@+id/btn_menu_ar"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_button_state"
+            android:contentDescription="@string/menu_ar"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_ar" />
+
+        <ImageButton
+            android:id="@+id/btn_menu_quiz"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_button_state"
+            android:contentDescription="@string/menu_quiz"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_quiz" />
+
+    </LinearLayout>
 
     <!-- Info Dialog Overlay -->
     <FrameLayout

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Use as background of every 48dp icon button. setSelected(true) = active -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/bg_button_selected" android:state_selected="true" />
+    <item android:drawable="@drawable/bg_button_selected" android:state_checked="true" />
+    <item android:drawable="@drawable/bg_button" />
+</selector>

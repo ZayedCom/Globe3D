@@ -28,6 +28,7 @@ public class SurfaceView extends GLSurfaceView {
     // Private instance variables - Core components
     private com.app.nfusion.globe3d.Renderer renderer; // OpenGL renderer managing the 3D scene
     private SwipeListener swipeListener; // Listener for swipe events to hide hint
+    private TapListener tapListener; // Listener for taps on the 3D view to collapse the menu
 
     // Private instance variables - Gesture detectors
     private ScaleGestureDetector scaleGestureDetector; // Detects pinch-to-zoom gestures
@@ -50,6 +51,11 @@ public class SurfaceView extends GLSurfaceView {
         void onSwipeDetected();
     }
 
+    // Interface for tap events
+    public interface TapListener {
+        void onTapDetected();
+    }
+
     public Renderer getRenderer() {
         return renderer;
     }
@@ -57,6 +63,11 @@ public class SurfaceView extends GLSurfaceView {
     // Set swipe listener
     public void setSwipeListener(SwipeListener listener) {
         this.swipeListener = listener;
+    }
+
+    // Set tap listener
+    public void setTapListener(TapListener listener) {
+        this.tapListener = listener;
     }
 
     // Initialize SurfaceView with default context
@@ -146,6 +157,11 @@ public class SurfaceView extends GLSurfaceView {
                 // If movement is minimal and no swipe was detected, treat as a tap to toggle pause
                 if (totalMovement < TAP_THRESHOLD && !swipeHandled && !multiTouchInGesture) {
                     queueEvent(() -> renderer.togglePause());
+
+                    // Notify listener that the view was tapped (to collapse the menu)
+                    if (tapListener != null) {
+                        post(() -> tapListener.onTapDetected());
+                    }
                 }
                 performClick();
                 return true;

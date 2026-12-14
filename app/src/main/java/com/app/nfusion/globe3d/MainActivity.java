@@ -1,7 +1,6 @@
 package com.app.nfusion.globe3d;
 
 import android.annotation.SuppressLint;
-import android.app.Activity;
 import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.Bundle;
@@ -29,23 +28,31 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.os.Debug;
 
+import androidx.activity.ComponentActivity;
+import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
+import androidx.appcompat.widget.TooltipCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-public class MainActivity extends Activity {
+public class MainActivity extends ComponentActivity {
 
     // Static constants
     private static final String PREFS_NAME = "data"; // SharedPreferences name
     private static final String KEY_LAUNCH_COUNT = "launchCount"; // Key for launch count
     private static final int MAX_HINT_SHOWS = 3; // Maximum times to show hint
+    private static final int MENU_ANIM_DURATION = 150; // Duration of each menu item fade and slide in milliseconds
+    private static final int MENU_ANIM_STAGGER = 20; // Delay between consecutive menu items in milliseconds
+    private static final int MENU_SLIDE_DP = 8; // Distance each menu item slides in density-independent pixels
 
     // Final instance variables
     private final Handler handler = new Handler(Looper.getMainLooper()); // Updates UI on main thread
@@ -57,7 +64,9 @@ public class MainActivity extends Activity {
     private SurfaceView glSurfaceView; // OpenGL surface for 3D rendering
     private Renderer renderer; // Manages the 3D scene and rendering
     private TextView tvPlanetName; // Displays current planet name at top center
-    private ImageButton btnInfo; // Info button
+    private ImageButton btnMenu; // Menu button that expands and collapses the icon menu
+    private LinearLayout menuContainer; // Container holding the icon-only menu buttons
+    private final List<ImageButton> menuItems = new ArrayList<>(); // Menu buttons in display order
     private ImageButton btnPerformance; // Performance button
     private FrameLayout infoDialog; // Overlay dialog showing planet information
     private LinearLayout infoContentContainer; // Container for info dialog content
@@ -71,6 +80,7 @@ public class MainActivity extends Activity {
     // Private instance variables - state
     private boolean performanceInfoVisible = false; // Tracks if performance info is shown
     private boolean hintShownThisSession = false; // Whether hint has been shown in this session
+    private boolean menuExpanded = false; // Tracks if the icon menu is expanded
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -114,8 +124,8 @@ public class MainActivity extends Activity {
                                     if (tvPlanetName != null) {
                                         tvPlanetName.setVisibility(View.VISIBLE);
                                     }
-                                    if (btnInfo != null) {
-                                        btnInfo.setVisibility(View.VISIBLE);
+                                    if (btnMenu != null) {
+                                        btnMenu.setVisibility(View.VISIBLE);
                                     }
                                     if (btnPerformance != null) {
                                         btnPerformance.setVisibility(View.VISIBLE);
@@ -131,7 +141,8 @@ public class MainActivity extends Activity {
 
         // Initialize UI components
         tvPlanetName = findViewById(R.id.tv_planet_name);
-        btnInfo = findViewById(R.id.btn_info);
+        btnMenu = findViewById(R.id.btn_menu);
+        menuContainer = findViewById(R.id.menu_container);
         btnPerformance = findViewById(R.id.btn_performance);
         infoDialog = findViewById(R.id.info_dialog);
         infoContentContainer = findViewById(R.id.info_content_container);
@@ -144,21 +155,18 @@ public class MainActivity extends Activity {
 
         // Hide UI elements during loading
         tvPlanetName.setVisibility(View.GONE);
-        btnInfo.setVisibility(View.GONE);
+        btnMenu.setVisibility(View.GONE);
         btnPerformance.setVisibility(View.GONE);
 
         // Update planet name periodically
         handler.post(updatePlanetNameRunnable);
 
-        // Info button click listener
-        btnInfo.setOnClickListener(v -> {
-            if (infoDialog.getVisibility() == View.VISIBLE) {
-                infoDialog.setVisibility(View.GONE);
-            } else {
-                updatePlanetInfo();
-                infoDialog.setVisibility(View.VISIBLE);
-            }
-        });
+        // Set up the icon menu and collapse it when the 3D view is tapped
+        setupMenu();
+        glSurfaceView.setTapListener(this::collapseMenu);
+
+        // Handle the back gesture to close the menu or dialog before leaving
+        setupBackHandling();
 
         // Performance button click listener
         btnPerformance.setOnClickListener(v -> {
@@ -179,6 +187,126 @@ public class MainActivity extends Activity {
         // Prevent closing when clicking on content
         infoContentContainer.setOnClickListener(v -> {
             // Do nothing - prevent event from bubbling to parent
+        });
+    }
+
+    // Set up the menu button, the icon-only menu items, their tooltips and their click listeners
+    private void setupMenu() {
+        menuItems.add(findViewById(R.id.btn_menu_info));
+        menuItems.add(findViewById(R.id.btn_menu_time));
+        menuItems.add(findViewById(R.id.btn_menu_layers));
+        menuItems.add(findViewById(R.id.btn_menu_eclipse));
+        menuItems.add(findViewById(R.id.btn_menu_ar));
+        menuItems.add(findViewById(R.id.btn_menu_quiz));
+
+        // Icons are black on a selected (white) button and white otherwise
+        btnMenu.setImageTintList(getColorStateList(R.color.tint_on_selected));
+        TooltipCompat.setTooltipText(btnMenu, getString(R.string.menu_open));
+        for (ImageButton item : menuItems) {
+            item.setImageTintList(getColorStateList(R.color.tint_on_selected));
+            TooltipCompat.setTooltipText(item, item.getContentDescription());
+        }
+
+        // The AR item stays hidden until ARCore is known to be supported
+        menuItems.get(4).setVisibility(View.GONE);
+
+        // Menu button click listener
+        btnMenu.setOnClickListener(v -> {
+            if (menuExpanded) {
+                collapseMenu();
+            } else {
+                expandMenu();
+            }
+        });
+
+        // Info menu item click listener
+        menuItems.get(0).setOnClickListener(v -> {
+            collapseMenu();
+            if (infoDialog.getVisibility() == View.VISIBLE) {
+                infoDialog.setVisibility(View.GONE);
+            } else {
+                updatePlanetInfo();
+                infoDialog.setVisibility(View.VISIBLE);
+            }
+        });
+
+        // Remaining feature items collapse the menu when tapped
+        for (int i = 1; i < menuItems.size(); i++) {
+            menuItems.get(i).setOnClickListener(v -> collapseMenu());
+        }
+    }
+
+    // Expand the menu with a staggered fade and slide down of each item
+    private void expandMenu() {
+        if (menuExpanded) return;
+        menuExpanded = true;
+        btnMenu.setImageResource(R.drawable.ic_menu_close);
+        btnMenu.setContentDescription(getString(R.string.menu_close));
+        btnMenu.setSelected(true);
+        menuContainer.setVisibility(View.VISIBLE);
+
+        float slide = MENU_SLIDE_DP * getResources().getDisplayMetrics().density;
+        int order = 0;
+        for (ImageButton item : menuItems) {
+            if (item.getVisibility() != View.VISIBLE) continue;
+            item.animate().cancel();
+            item.setAlpha(0.0f);
+            item.setTranslationY(-slide);
+            item.animate()
+                    .alpha(1.0f)
+                    .translationY(0.0f)
+                    .setStartDelay((long) order * MENU_ANIM_STAGGER)
+                    .setDuration(MENU_ANIM_DURATION)
+                    .start();
+            order++;
+        }
+    }
+
+    // Collapse the menu with the same staggered fade and slide, then hide the container
+    private void collapseMenu() {
+        if (!menuExpanded) return;
+        menuExpanded = false;
+        btnMenu.setImageResource(R.drawable.ic_menu_more);
+        btnMenu.setContentDescription(getString(R.string.menu_open));
+        btnMenu.setSelected(false);
+
+        float slide = MENU_SLIDE_DP * getResources().getDisplayMetrics().density;
+        int order = 0;
+        for (ImageButton item : menuItems) {
+            if (item.getVisibility() != View.VISIBLE) continue;
+            item.animate().cancel();
+            item.animate()
+                    .alpha(0.0f)
+                    .translationY(-slide)
+                    .setStartDelay((long) order * MENU_ANIM_STAGGER)
+                    .setDuration(MENU_ANIM_DURATION)
+                    .start();
+            order++;
+        }
+
+        // Hide the container after the last item has finished animating
+        menuContainer.postDelayed(() -> {
+            if (!menuExpanded) {
+                menuContainer.setVisibility(View.GONE);
+            }
+        }, (long) order * MENU_ANIM_STAGGER + MENU_ANIM_DURATION);
+    }
+
+    // Register the back handling that closes the topmost open overlay before leaving the app
+    private void setupBackHandling() {
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (menuExpanded) {
+                    collapseMenu();
+                } else if (infoDialog.getVisibility() == View.VISIBLE) {
+                    infoDialog.setVisibility(View.GONE);
+                } else {
+                    // Nothing is open, so hand the back event to the default handling
+                    setEnabled(false);
+                    getOnBackPressedDispatcher().onBackPressed();
+                }
+            }
         });
     }
 
@@ -212,7 +340,8 @@ public class MainActivity extends Activity {
         View planetName = findViewById(R.id.tv_planet_name);
         View performanceButton = findViewById(R.id.btn_performance);
         View performanceText = findViewById(R.id.tv_performance_info);
-        View infoButton = findViewById(R.id.btn_info);
+        View menuButton = findViewById(R.id.btn_menu);
+        View menuItemsContainer = findViewById(R.id.menu_container);
         View hint = findViewById(R.id.swipe_hint_container);
         View dialog = findViewById(R.id.info_dialog);
 
@@ -220,7 +349,8 @@ public class MainActivity extends Activity {
         final int[] planetNameBase = marginsOf(planetName);
         final int[] performanceButtonBase = marginsOf(performanceButton);
         final int[] performanceTextBase = marginsOf(performanceText);
-        final int[] infoButtonBase = marginsOf(infoButton);
+        final int[] menuButtonBase = marginsOf(menuButton);
+        final int[] menuItemsBase = marginsOf(menuItemsContainer);
         final int[] hintBase = marginsOf(hint);
         final int dialogLeft = dialog.getPaddingLeft();
         final int dialogTop = dialog.getPaddingTop();
@@ -243,8 +373,10 @@ public class MainActivity extends Activity {
                     performanceButtonBase[2], performanceButtonBase[3]);
             applyMargins(performanceText, performanceTextBase[0] + startInset, performanceTextBase[1],
                     performanceTextBase[2], performanceTextBase[3]);
-            applyMargins(infoButton, infoButtonBase[0], infoButtonBase[1] + bars.top,
-                    infoButtonBase[2] + endInset, infoButtonBase[3]);
+            applyMargins(menuButton, menuButtonBase[0], menuButtonBase[1] + bars.top,
+                    menuButtonBase[2] + endInset, menuButtonBase[3]);
+            applyMargins(menuItemsContainer, menuItemsBase[0], menuItemsBase[1],
+                    menuItemsBase[2] + endInset, menuItemsBase[3]);
             applyMargins(hint, hintBase[0], hintBase[1], hintBase[2], hintBase[3] + bars.bottom);
             dialog.setPadding(dialogLeft + bars.left, dialogTop + bars.top,
                     dialogRight + bars.right, dialogBottom + bars.bottom);
