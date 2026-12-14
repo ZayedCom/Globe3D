@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- The planet textures are large bitmaps that are not launcher icons, so they stay in the densityless folder -->
+    <issue id="IconLocation" severity="ignore" />
+    <issue id="IconDipSize" severity="ignore" />
+    <issue id="IconDuplicates" severity="ignore" />
+    <issue id="IconDuplicatesConfig" severity="ignore" />
+    <!-- The loading screen covers the whole window with black on purpose -->
+    <issue id="Overdraw" severity="ignore" />
+</lint>

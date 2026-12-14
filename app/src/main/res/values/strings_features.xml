@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Menu (icon only; these are contentDescription / tooltip text) -->
     <string name="menu_open">Open menu</string>
     <string name="menu_close">Close menu</string>
-    <string name="menu_planet_info">Planet info</string>
     <string name="menu_time">Time controls</string>
     <string name="menu_layers">Layers</string>
     <string name="menu_eclipses">Eclipses</string>
@@ -13,8 +12,8 @@
     <!-- Live sky / date slider -->
     <string name="solar_system">Solar System</string>
     <string name="positions_on_date">Real scale · positions on %1$s</string>
-    <string name="days_from_today">+%1$d days from today</string>
-    <string name="days_before_today">%1$d days before today</string>
+    <string name="days_from_today" tools:ignore="PluralsCandidate">+%1$d days from today</string>
+    <string name="days_before_today" tools:ignore="PluralsCandidate">%1$d days before today</string>
     <string name="now">Now</string>
     <string name="slider_today">Today · %1$s</string>
     <string name="slider_one_year">+1 year</string>
@@ -26,7 +25,7 @@
     <string name="show_moons">Show moons</string>
 
     <!-- Moons -->
-    <string name="major_moons">%1$d major moons</string>
+    <string name="major_moons" tools:ignore="PluralsCandidate">%1$d major moons</string>
     <string name="tap_moon_hint">Tap a moon to fly to it</string>
     <string name="major_moon_one">1 major moon</string>
     <string name="asteroid_belt">Asteroid belt</string>
@@ -64,7 +63,6 @@
     <!-- Eclipse replay -->
     <string name="eclipse_replay">Eclipse Replay</string>
     <string name="from_space">From space</string>
-    <string name="from_ground">From Spain</string>
     <string name="totality_over">Totality over %1$s</string>
     <string name="from_place">From %1$s</string>
     <string name="eclipse_type_date">%1$s · %2$s</string>
@@ -74,7 +72,7 @@
     <string name="eclipse_next">Next eclipse</string>
     <string name="eclipse_years">Years of total solar eclipses</string>
     <string name="eclipse_year_detail">%1$s</string>
-    <string name="eclipse_year_count">%1$d total eclipses · %2$s</string>
+    <string name="eclipse_year_count" tools:ignore="PluralsCandidate">%1$d total eclipses · %2$s</string>
     <string name="eclipse_replay_button">Replay</string>
 
     <!-- AR -->
@@ -86,17 +84,15 @@
     <string name="ar_reset">Place again</string>
     <string name="ar_camera_permission">The camera is needed to show the solar system on a surface</string>
     <string name="ar_not_available">AR is not available on this device</string>
-    <string name="ar_install_needed">Install Google Play Services for AR to use this view</string>
 
     <!-- Quiz -->
-    <string name="quiz">Quiz</string>
     <string name="quiz_progress">Question %1$d of %2$d</string>
     <string name="quiz_score">%1$d · streak %2$d</string>
     <string name="quiz_next">Next question</string>
     <string name="quiz_correct">Correct!</string>
     <string name="quiz_wrong">Not quite.</string>
     <string name="quiz_finished">Quiz complete</string>
-    <string name="quiz_result">You scored %1$d points. Best score: %2$d</string>
+    <string name="quiz_result" tools:ignore="PluralsCandidate">You scored %1$d points. Best score: %2$d</string>
     <string name="quiz_play_again">Play again</string>
     <string name="quiz_finish">Finish</string>
     <string name="quiz_explanation">%1$s %2$s</string>

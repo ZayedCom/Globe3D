@@ -5,6 +5,11 @@
     <!-- Only the AR view uses the camera, and it asks for it when it opens -->
     <uses-permission android:name="android.permission.CAMERA" />
 
+    <!-- The camera is optional, only the AR view uses it -->
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+
     <!-- The app does not need AR hardware, the AR menu item is hidden when ARCore is not supported -->
     <uses-feature
         android:name="android.hardware.camera.ar"

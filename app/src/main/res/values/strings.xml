@@ -3,10 +3,9 @@
 
     <!-- UI Strings -->
     <string name="planet_name_default">Earth</string>
-    <string name="loading_text">Loading...</string>
+    <string name="loading_text">Loading…</string>
     <string name="planet_information">Planet Information</string>
     <string name="moon_information">Moon Information</string>
-    <string name="performance_info">Performance Info</string>
     <string name="planet_info">Planet Info</string>
     <string name="fps_format">FPS: %.0f\nTriangles: %d\nMemory: %d MB</string>
     <string name="fps_default">FPS: 60\nTriangles: 0\nMemory: 0 MB</string>
@@ -30,7 +29,7 @@
     <string name="label_orbital_eccentricity">Orbital Eccentricity</string>
     <string name="label_number_of_moons">Number of Moons</string>
     <string name="label_rings">Rings</string>
-    <string name="label_atmospheric_composition">Atmospheric Composition</string>
+    <string name="label_atmospheric_composition" formatted="false">Atmospheric Composition</string>
     <string name="label_average_surface_temperature">Average Surface Temperature</string>
     <string name="label_surface_pressure">Surface Pressure</string>
     <string name="label_color_albedo">Color / Albedo</string>
@@ -54,7 +53,7 @@
     <string name="earth_orbital_eccentricity">0.0167</string>
     <string name="earth_number_of_moons">1 (The Moon)</string>
     <string name="earth_rings">No</string>
-    <string name="earth_atmospheric_composition">78% N₂, 21% O₂, 1% Ar, 0.04% CO₂</string>
+    <string name="earth_atmospheric_composition" formatted="false">78% N₂, 21% O₂, 1% Ar, 0.04% CO₂</string>
     <string name="earth_average_surface_temperature">15°C (288 K)</string>
     <string name="earth_surface_pressure">101.325 kPa (1 atm)</string>
     <string name="earth_color_albedo">0.367 (moderate reflectivity)</string>
@@ -77,7 +76,7 @@
     <string name="sun_orbital_eccentricity">N/A</string>
     <string name="sun_number_of_moons">0 (star, not a planet)</string>
     <string name="sun_rings">No</string>
-    <string name="sun_atmospheric_composition">73% H, 25% He, 2% other elements (plasma)</string>
+    <string name="sun_atmospheric_composition" formatted="false">73% H, 25% He, 2% other elements (plasma)</string>
     <string name="sun_average_surface_temperature">5,778 K (5,505°C)</string>
     <string name="sun_surface_pressure">N/A (plasma state)</string>
     <string name="sun_color_albedo">0.067 (very low, emits light)</string>
@@ -100,7 +99,7 @@
     <string name="moon_orbital_eccentricity">0.0549</string>
     <string name="moon_number_of_moons">0</string>
     <string name="moon_rings">No</string>
-    <string name="moon_atmospheric_composition">Extremely thin: He, Ne, Ar, H₂ (surface pressure ~10⁻¹² bar)</string>
+    <string name="moon_atmospheric_composition" formatted="false">Extremely thin: He, Ne, Ar, H₂ (surface pressure ~10⁻¹² bar)</string>
     <string name="moon_average_surface_temperature">–23°C to 123°C (250–396 K)</string>
     <string name="moon_surface_pressure">~10⁻¹² bar (essentially vacuum)</string>
     <string name="moon_color_albedo">0.136 (low reflectivity)</string>
@@ -123,7 +122,7 @@
     <string name="mercury_orbital_eccentricity">0.2056</string>
     <string name="mercury_number_of_moons">0</string>
     <string name="mercury_rings">No</string>
-    <string name="mercury_atmospheric_composition">Extremely thin: O₂, Na, H₂, He, K (surface pressure ~10⁻¹⁵ bar)</string>
+    <string name="mercury_atmospheric_composition" formatted="false">Extremely thin: O₂, Na, H₂, He, K (surface pressure ~10⁻¹⁵ bar)</string>
     <string name="mercury_average_surface_temperature">167°C (440 K) average, -173°C to 427°C range</string>
     <string name="mercury_surface_pressure">~10⁻¹⁵ bar (essentially vacuum)</string>
     <string name="mercury_color_albedo">0.142 (low reflectivity)</string>
@@ -146,7 +145,7 @@
     <string name="venus_orbital_eccentricity">0.0068</string>
     <string name="venus_number_of_moons">0</string>
     <string name="venus_rings">No</string>
-    <string name="venus_atmospheric_composition">96% CO₂, 3.5% N₂, 0.5% other (dense, toxic)</string>
+    <string name="venus_atmospheric_composition" formatted="false">96% CO₂, 3.5% N₂, 0.5% other (dense, toxic)</string>
     <string name="venus_average_surface_temperature">462°C (735 K)</string>
     <string name="venus_surface_pressure">9,200 kPa (91× Earth)</string>
     <string name="venus_color_albedo">0.75 (very high reflectivity)</string>
@@ -169,7 +168,7 @@
     <string name="mars_orbital_eccentricity">0.0934</string>
     <string name="mars_number_of_moons">2 (Phobos, Deimos)</string>
     <string name="mars_rings">No</string>
-    <string name="mars_atmospheric_composition">95% CO₂, 2.7% N₂, 1.6% Ar, 0.13% O₂</string>
+    <string name="mars_atmospheric_composition" formatted="false">95% CO₂, 2.7% N₂, 1.6% Ar, 0.13% O₂</string>
     <string name="mars_average_surface_temperature">-65°C (208 K)</string>
     <string name="mars_surface_pressure">0.636 kPa (0.006× Earth)</string>
     <string name="mars_color_albedo">0.25 (moderate reflectivity, red appearance)</string>
@@ -192,7 +191,7 @@
     <string name="jupiter_orbital_eccentricity">0.0489</string>
     <string name="jupiter_number_of_moons">95+ (including Io, Europa, Ganymede, Callisto)</string>
     <string name="jupiter_rings">Yes (faint ring system)</string>
-    <string name="jupiter_atmospheric_composition">90% H₂, 10% He, trace amounts of CH₄, NH₃, H₂O</string>
+    <string name="jupiter_atmospheric_composition" formatted="false">90% H₂, 10% He, trace amounts of CH₄, NH₃, H₂O</string>
     <string name="jupiter_average_surface_temperature">-110°C (163 K) at cloud tops</string>
     <string name="jupiter_surface_pressure">N/A (gas giant, no solid surface)</string>
     <string name="jupiter_color_albedo">0.503 (moderate reflectivity)</string>
@@ -215,7 +214,7 @@
     <string name="saturn_orbital_eccentricity">0.0565</string>
     <string name="saturn_number_of_moons">146+ (including Titan, Enceladus, Mimas)</string>
     <string name="saturn_rings">Yes (prominent ring system)</string>
-    <string name="saturn_atmospheric_composition">96% H₂, 3% He, 0.4% CH₄, trace NH₃</string>
+    <string name="saturn_atmospheric_composition" formatted="false">96% H₂, 3% He, 0.4% CH₄, trace NH₃</string>
     <string name="saturn_average_surface_temperature">-140°C (133 K) at cloud tops</string>
     <string name="saturn_surface_pressure">N/A (gas giant, no solid surface)</string>
     <string name="saturn_color_albedo">0.342 (moderate reflectivity)</string>
@@ -238,7 +237,7 @@
     <string name="uranus_orbital_eccentricity">0.0457</string>
     <string name="uranus_number_of_moons">27 (including Titania, Oberon, Miranda)</string>
     <string name="uranus_rings">Yes (faint ring system)</string>
-    <string name="uranus_atmospheric_composition">83% H₂, 15% He, 2% CH₄ (gives blue color)</string>
+    <string name="uranus_atmospheric_composition" formatted="false">83% H₂, 15% He, 2% CH₄ (gives blue color)</string>
     <string name="uranus_average_surface_temperature">-195°C (78 K) at cloud tops</string>
     <string name="uranus_surface_pressure">N/A (ice giant, no solid surface)</string>
     <string name="uranus_color_albedo">0.300 (moderate reflectivity, blue-green appearance)</string>
@@ -261,7 +260,7 @@
     <string name="neptune_orbital_eccentricity">0.0087</string>
     <string name="neptune_number_of_moons">16 (including Triton, Nereid)</string>
     <string name="neptune_rings">Yes (faint ring system)</string>
-    <string name="neptune_atmospheric_composition">80% H₂, 19% He, 1.5% CH₄ (gives blue color)</string>
+    <string name="neptune_atmospheric_composition" formatted="false">80% H₂, 19% He, 1.5% CH₄ (gives blue color)</string>
     <string name="neptune_average_surface_temperature">-200°C (73 K) at cloud tops</string>
     <string name="neptune_surface_pressure">N/A (ice giant, no solid surface)</string>
     <string name="neptune_color_albedo">0.290 (moderate reflectivity, deep blue appearance)</string>
