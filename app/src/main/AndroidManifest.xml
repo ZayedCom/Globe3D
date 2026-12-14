@@ -2,6 +2,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Only the AR view uses the camera, and it asks for it when it opens -->
+    <uses-permission android:name="android.permission.CAMERA" />
+
+    <!-- The app does not need AR hardware, the AR menu item is hidden when ARCore is not supported -->
+    <uses-feature
+        android:name="android.hardware.camera.ar"
+        android:required="false" />
+
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -11,6 +19,12 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Globe3D"
         tools:targetApi="31">
+
+        <!-- ARCore is optional: the app installs and runs on devices without it -->
+        <meta-data
+            android:name="com.google.ar.core"
+            android:value="optional" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true">
@@ -20,6 +34,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".ArActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false" />
     </application>
 
 </manifest>

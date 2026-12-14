@@ -1,6 +1,7 @@
 package com.app.nfusion.globe3d;
 
 import android.annotation.SuppressLint;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.os.Build;
@@ -38,6 +39,7 @@ import androidx.appcompat.widget.TooltipCompat;
 import androidx.core.widget.TextViewCompat;
 import androidx.core.graphics.Insets;
 import com.google.android.material.materialswitch.MaterialSwitch;
+import com.google.ar.core.ArCoreApk;
 import com.google.android.material.slider.Slider;
 
 import androidx.core.view.ViewCompat;
@@ -304,6 +306,7 @@ public class MainActivity extends ComponentActivity {
 
         // The AR item stays hidden until ARCore is known to be supported
         menuItems.get(3).setVisibility(View.GONE);
+        checkArAvailability();
 
         // Menu button click listener
         btnMenu.setOnClickListener(v -> {
@@ -349,9 +352,15 @@ public class MainActivity extends ComponentActivity {
             }
         });
 
+        // AR menu item opens the AR view, which offers the ARCore install prompt when ARCore is missing
+        menuItems.get(3).setOnClickListener(v -> {
+            collapseMenu();
+            startActivity(new Intent(this, ArActivity.class));
+        });
+
         // Remaining feature items collapse the menu when tapped
         for (int i = 0; i < menuItems.size(); i++) {
-            if (i > 2) {
+            if (i > 3) {
                 menuItems.get(i).setOnClickListener(v -> collapseMenu());
             }
         }
@@ -981,6 +990,17 @@ public class MainActivity extends ComponentActivity {
         } else if (planetCard.getVisibility() == View.VISIBLE && (renderer.isTransitioning() || target != cardBody)) {
             planetCard.setVisibility(View.GONE);
         }
+    }
+
+    // Show the AR menu item only when ARCore is supported on this device (it may still need to be installed)
+    private void checkArAvailability() {
+        ArCoreApk.Availability availability = ArCoreApk.getInstance().checkAvailability(this);
+        if (availability.isTransient()) {
+            // The answer is not ready yet, ask again shortly
+            handler.postDelayed(this::checkArAvailability, 200);
+            return;
+        }
+        menuItems.get(3).setVisibility(availability.isSupported() ? View.VISIBLE : View.GONE);
     }
 
     // Expand the menu with a staggered fade and slide down of each item

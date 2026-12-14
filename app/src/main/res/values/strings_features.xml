@@ -78,6 +78,10 @@
     <string name="ar_tap_to_place">Surface found. Tap to place</string>
     <string name="ar_pinch_hint">Pinch to resize · drag to move</string>
     <string name="ar_real_speed">Real speed</string>
+    <string name="ar_reset">Place again</string>
+    <string name="ar_camera_permission">The camera is needed to show the solar system on a surface</string>
+    <string name="ar_not_available">AR is not available on this device</string>
+    <string name="ar_install_needed">Install Google Play Services for AR to use this view</string>
 
     <!-- Quiz -->
     <string name="quiz">Quiz</string>
