@@ -15,6 +15,8 @@ public final class SolarSystemData {
     public static final int URANUS = 8; // Index of Uranus
     public static final int NEPTUNE = 9; // Index of Neptune
     public static final int BODY_COUNT = 10; // Number of bodies
+    public static final int SOLAR_SYSTEM = 10; // Index of the Solar System view, a camera target that is not a body
+    public static final int TARGET_COUNT = 11; // Number of camera targets (all bodies plus the Solar System view)
 
     // Static constants - Units and time
     public static final double KM_PER_UNIT = 1000.0; // One render unit is 1000 km
@@ -42,7 +44,8 @@ public final class SolarSystemData {
             69911.0, // Jupiter
             58232.0, // Saturn
             25362.0, // Uranus
-            24622.0 // Neptune
+            24622.0, // Neptune
+            158397000.0 // Solar System view (not a body): sets the default camera distance to 9 au
     };
 
     // Static constants - Sidereal rotation periods in days (negative is retrograde, Earth uses sidereal time instead)

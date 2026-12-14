@@ -122,6 +122,9 @@ public class SurfaceView extends GLSurfaceView {
         switch (action) {
             case MotionEvent.ACTION_DOWN:
                 multiTouchInGesture = false;
+                // The renderer may have changed the angles itself (for example in the Solar System view)
+                orbitAzimuth = renderer.getCameraAzimuth();
+                orbitElevation = renderer.getCameraElevation();
                 initialTouchX = e.getX(0);
                 initialTouchY = e.getY(0);
                 lastTouchX = initialTouchX;

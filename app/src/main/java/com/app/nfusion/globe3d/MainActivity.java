@@ -34,15 +34,20 @@ import androidx.annotation.NonNull;
 import androidx.appcompat.widget.TooltipCompat;
 import androidx.core.graphics.Insets;
 import com.google.android.material.materialswitch.MaterialSwitch;
+import com.google.android.material.slider.Slider;
 
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
+import java.text.DateFormat;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
@@ -55,6 +60,7 @@ public class MainActivity extends ComponentActivity {
     private static final int MENU_ANIM_DURATION = 150; // Duration of each menu item fade and slide in milliseconds
     private static final int MENU_ANIM_STAGGER = 20; // Delay between consecutive menu items in milliseconds
     private static final int MENU_SLIDE_DP = 8; // Distance each menu item slides in density-independent pixels
+    private static final int SKY_SLIDER_MAX_DAYS = 730; // Range of the date slider in days from today
 
     // Final instance variables
     private final Handler handler = new Handler(Looper.getMainLooper()); // Updates UI on main thread
@@ -71,6 +77,13 @@ public class MainActivity extends ComponentActivity {
     private final List<ImageButton> menuItems = new ArrayList<>(); // Menu buttons in display order
     private ImageButton btnInfo; // Planet info button at the top left
     private LinearLayout layersPanel; // Panel holding the layer toggles
+    private TextView tvPlanetSubtitle; // Subtitle under the planet name
+    private LinearLayout skyPanel; // Date panel of the Solar System view
+    private TextView tvSkyDate; // Simulated date in the date panel
+    private TextView tvSkyOffset; // Days from today in the date panel
+    private TextView tvSliderToday; // Label of the start of the date slider
+    private Slider skySlider; // Slider that sets the simulated date
+    private final DateFormat dateFormat = new SimpleDateFormat("d MMM yyyy", Locale.getDefault()); // Format of the dates shown in the UI
     private FrameLayout infoDialog; // Overlay dialog showing planet information
     private LinearLayout infoContentContainer; // Container for info dialog content
     private LinearLayout infoContentLayout; // Layout holding dynamically generated info rows
@@ -84,6 +97,8 @@ public class MainActivity extends ComponentActivity {
     private boolean performanceInfoVisible = false; // Tracks if performance info is shown
     private boolean hintShownThisSession = false; // Whether hint has been shown in this session
     private boolean menuExpanded = false; // Tracks if the icon menu is expanded
+    private boolean skyShown = false; // Tracks if the Solar System view UI is shown
+    private boolean skySliderTouched = false; // Whether the user is dragging the date slider
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -151,6 +166,12 @@ public class MainActivity extends ComponentActivity {
         menuContainer = findViewById(R.id.menu_container);
         btnInfo = findViewById(R.id.btn_info);
         layersPanel = findViewById(R.id.layers_panel);
+        tvPlanetSubtitle = findViewById(R.id.tv_planet_subtitle);
+        skyPanel = findViewById(R.id.sky_panel);
+        tvSkyDate = findViewById(R.id.tv_sky_date);
+        tvSkyOffset = findViewById(R.id.tv_sky_offset);
+        tvSliderToday = findViewById(R.id.tv_slider_today);
+        skySlider = findViewById(R.id.slider_sky);
         MaterialSwitch switchPerformance = findViewById(R.id.switch_performance); // Layer toggle that shows or hides the performance info
         infoDialog = findViewById(R.id.info_dialog);
         infoContentContainer = findViewById(R.id.info_content_container);
@@ -168,6 +189,9 @@ public class MainActivity extends ComponentActivity {
 
         // Update planet name periodically
         handler.post(updatePlanetNameRunnable);
+
+        // Set up the date panel of the Solar System view
+        setupSkyPanel();
 
         // Set up the icon menu and collapse it when the 3D view is tapped
         setupMenu();
@@ -255,6 +279,62 @@ public class MainActivity extends ComponentActivity {
             if (i != 1) {
                 menuItems.get(i).setOnClickListener(v -> collapseMenu());
             }
+        }
+    }
+
+    // Set up the Now chip and the slider that sets the simulated date
+    private void setupSkyPanel() {
+        // Now chip resets the simulated date to the device clock
+        findViewById(R.id.chip_now).setOnClickListener(v -> {
+            if (renderer != null) {
+                renderer.setJulianDate(SolarSystemData.julianDateFromMillis(System.currentTimeMillis()));
+            }
+        });
+
+        // Dragging the slider sets the simulated date to today plus the chosen days
+        skySlider.addOnChangeListener((slider, value, fromUser) -> {
+            if (fromUser && renderer != null) {
+                renderer.setJulianDate(SolarSystemData.julianDateFromMillis(System.currentTimeMillis()) + value);
+            }
+        });
+        skySlider.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
+            @Override
+            public void onStartTrackingTouch(@NonNull Slider slider) {
+                skySliderTouched = true;
+            }
+
+            @Override
+            public void onStopTrackingTouch(@NonNull Slider slider) {
+                skySliderTouched = false;
+            }
+        });
+    }
+
+    // Show the Solar System view UI while it is the camera target and keep its date texts in sync
+    private void updateSkyUi() {
+        boolean sky = renderer.getCameraTarget() == SolarSystemData.SOLAR_SYSTEM;
+        if (sky != skyShown) {
+            skyShown = sky;
+            skyPanel.setVisibility(sky ? View.VISIBLE : View.GONE);
+            tvPlanetSubtitle.setVisibility(sky ? View.VISIBLE : View.GONE);
+            if (sky) {
+                closePanels();
+                hideSwipeHint(); // The hint would overlap the bottom panel
+            }
+        }
+        if (!sky) return;
+
+        double julianDate = renderer.getJulianDate();
+        double todayJulianDate = SolarSystemData.julianDateFromMillis(System.currentTimeMillis());
+        long days = Math.round(julianDate - todayJulianDate);
+        String date = dateFormat.format(new Date(SolarSystemData.millisFromJulianDate(julianDate)));
+        tvPlanetSubtitle.setText(getString(R.string.positions_on_date, date));
+        tvSkyDate.setText(date);
+        tvSkyOffset.setText(days >= 0 ? getString(R.string.days_from_today, days)
+                : getString(R.string.days_before_today, -days));
+        tvSliderToday.setText(getString(R.string.slider_today, dateFormat.format(new Date())));
+        if (!skySliderTouched) {
+            skySlider.setValue(Math.clamp(days, 0, SKY_SLIDER_MAX_DAYS));
         }
     }
 
@@ -369,6 +449,7 @@ public class MainActivity extends ComponentActivity {
         View planetName = findViewById(R.id.tv_planet_name);
         View infoButton = findViewById(R.id.btn_info);
         View layers = findViewById(R.id.layers_panel);
+        View sky = findViewById(R.id.sky_panel);
         View performanceText = findViewById(R.id.tv_performance_info);
         View menuButton = findViewById(R.id.btn_menu);
         View menuItemsContainer = findViewById(R.id.menu_container);
@@ -379,6 +460,7 @@ public class MainActivity extends ComponentActivity {
         final int[] planetNameBase = marginsOf(planetName);
         final int[] infoButtonBase = marginsOf(infoButton);
         final int[] layersBase = marginsOf(layers);
+        final int[] skyBase = marginsOf(sky);
         final int[] performanceTextBase = marginsOf(performanceText);
         final int[] menuButtonBase = marginsOf(menuButton);
         final int[] menuItemsBase = marginsOf(menuItemsContainer);
@@ -404,6 +486,8 @@ public class MainActivity extends ComponentActivity {
                     infoButtonBase[2], infoButtonBase[3]);
             applyMargins(layers, layersBase[0] + startInset, layersBase[1],
                     layersBase[2] + endInset, layersBase[3] + bars.bottom);
+            applyMargins(sky, skyBase[0] + startInset, skyBase[1],
+                    skyBase[2] + endInset, skyBase[3] + bars.bottom);
             applyMargins(performanceText, performanceTextBase[0] + startInset, performanceTextBase[1],
                     performanceTextBase[2], performanceTextBase[3]);
             applyMargins(menuButton, menuButtonBase[0], menuButtonBase[1] + bars.top,
@@ -447,6 +531,7 @@ public class MainActivity extends ComponentActivity {
                 if (!name.contentEquals(tvPlanetName.getText())) {
                     tvPlanetName.setText(name);
                 }
+                updateSkyUi();
             }
             handler.postDelayed(this, 100); // Update every 100ms
         }
@@ -487,7 +572,7 @@ public class MainActivity extends ComponentActivity {
         int target = renderer.getCameraTarget();
         boolean isMoon = (target == 4);
         data = switch (target) {
-            case 0 -> PlanetData.getSun(this);
+            case 0, 10 -> PlanetData.getSun(this);
             case 1 -> PlanetData.getMercury(this);
             case 2 -> PlanetData.getVenus(this);
             case 4 -> PlanetData.getMoon(this);

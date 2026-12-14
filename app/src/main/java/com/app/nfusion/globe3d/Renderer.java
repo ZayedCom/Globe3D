@@ -22,6 +22,10 @@ public class Renderer implements GLSurfaceView.Renderer {
     private static final float maxElevation = 1.4f; // Maximum camera vertical angle
     private static final float fullTurn = (float) (Math.PI * 2.0f); // Full rotation in radians
     private static final float minScale = 0.1f; // Minimum allowed zoom level
+    private static final float solarSystemMinScale = 0.05f; // Minimum zoom level of the Solar System view, so Neptune's orbit fits
+    private static final float solarSystemMinDistanceRadii = 0.28f; // Closest the Solar System view can zoom in (about 0.3 au)
+    private static final float solarSystemElevation = (float) Math.toRadians(70.0); // Camera tilt of the Solar System view
+    private static final float zoomOutPullLimit = 0.75f; // Accumulated pinch-out at Neptune's farthest zoom that opens the Solar System view
     private static final float maxScale = 5.0f; // Maximum allowed zoom level
 
     // Static constants - Timing
@@ -39,6 +43,8 @@ public class Renderer implements GLSurfaceView.Renderer {
 
     // Static constants - Orbit lines
     private static final int ORBIT_SEGMENTS = 180; // Number of segments for smooth orbit lines
+    private static final float SELECTED_ORBIT_ALPHA = 0.7f; // Opacity of the orbit line of the focused body
+    private static final float SYSTEM_ORBIT_ALPHA = 0.22f; // Opacity of the orbit lines in the Solar System view
 
     // Final instance fields
     private final Context context; // Android context for loading resources
@@ -67,7 +73,7 @@ public class Renderer implements GLSurfaceView.Renderer {
     private volatile double timeRate = 1.0; // Simulated seconds per real second
 
     // Private instance variables - Positions (double precision, heliocentric, in render units)
-    private final double[][] bodyPositions = new double[SolarSystemData.BODY_COUNT][3]; // Position of every body at the simulated date
+    private final double[][] bodyPositions = new double[SolarSystemData.TARGET_COUNT][3]; // Position of every body at the simulated date (the Solar System view stays at the Sun)
     private final double[] cameraTargetPosition = new double[3]; // Position the camera looks at (interpolated during transitions)
     private final double[] cameraEyePosition = new double[3]; // Position of the camera
     private final double[] scratchPosition = new double[3]; // Reusable position for orbit points
@@ -76,8 +82,9 @@ public class Renderer implements GLSurfaceView.Renderer {
     // Private instance variables - Camera
     private volatile float cameraAzimuth = (float) Math.PI; // Camera horizontal rotation angle
     private volatile float cameraElevation = 0.0f; // Camera vertical tilt angle
-    private volatile int cameraTarget = SolarSystemData.EARTH; // Current camera focus: 0=Sun, 1=Mercury, 2=Venus, 3=Earth, 4=Moon, 5=Mars, 6=Jupiter, 7=Saturn, 8=Uranus, 9=Neptune
+    private volatile int cameraTarget = SolarSystemData.EARTH; // Current camera focus: 0=Sun, 1=Mercury, 2=Venus, 3=Earth, 4=Moon, 5=Mars, 6=Jupiter, 7=Saturn, 8=Uranus, 9=Neptune, 10=Solar System
     private float zoomScale = 1.0f; // Current zoom level multiplier
+    private float zoomOutPull = 1.0f; // Accumulated pinch-out past the farthest zoom of Neptune
     private float nearPlane = 0.1f; // Near clipping plane distance of the current frame
     private float farPlane = 1000.0f; // Far clipping plane distance of the current frame
     private int surfaceWidth = 1; // Width of the surface in pixels
@@ -154,6 +161,7 @@ public class Renderer implements GLSurfaceView.Renderer {
             case SolarSystemData.SATURN -> R.string.saturn_name;
             case SolarSystemData.URANUS -> R.string.uranus_name;
             case SolarSystemData.NEPTUNE -> R.string.neptune_name;
+            case SolarSystemData.SOLAR_SYSTEM -> R.string.solar_system;
             default -> R.string.planet_name_default;
         };
         return context.getString(nameResource);
@@ -166,6 +174,11 @@ public class Renderer implements GLSurfaceView.Renderer {
 
     public int getCameraTarget() {
         return cameraTarget;
+    }
+
+    // Get the camera vertical tilt angle
+    public float getCameraElevation() {
+        return cameraElevation;
     }
 
     public float getFps() {
@@ -226,6 +239,7 @@ public class Renderer implements GLSurfaceView.Renderer {
     private int orbitProgram; // Shader program for drawing orbit paths
     private int orbitPositionHandler; // Shader attribute location for orbit vertex positions
     private int orbitMatrixHandler; // Shader uniform location for orbit transformation matrix
+    private int orbitAlphaHandler; // Shader uniform location for orbit line opacity
     private FloatBuffer orbitBuffer; // Buffer containing orbit path vertex data
 
     // Initialize the renderer with context and set up identity matrices
@@ -351,12 +365,13 @@ public class Renderer implements GLSurfaceView.Renderer {
                         "  gl_Position = uMVPMatrix * aPosition;" +
                         "}";
 
-        // Simple fragment shader for white orbit lines with 70% transparency
+        // Simple fragment shader for white orbit lines with adjustable opacity
         @SuppressWarnings("SpellCheckingInspection")
         String orbitFragmentShaderCode =
                 "precision mediump float;" +
+                        "uniform float uAlpha;" +
                         "void main() {" +
-                        "  gl_FragColor = vec4(1.0, 1.0, 1.0, 0.7);" + // White color with 70% opacity
+                        "  gl_FragColor = vec4(1.0, 1.0, 1.0, uAlpha);" + // White color with the requested opacity
                         "}";
 
         int orbitVertexShader = loadShader(GLES32.GL_VERTEX_SHADER, orbitVertexShaderCode);
@@ -374,6 +389,7 @@ public class Renderer implements GLSurfaceView.Renderer {
 
         orbitPositionHandler = GLES32.glGetAttribLocation(orbitProgram, "aPosition");
         orbitMatrixHandler = GLES32.glGetUniformLocation(orbitProgram, "uMVPMatrix");
+        orbitAlphaHandler = GLES32.glGetUniformLocation(orbitProgram, "uAlpha");
 
         // The orbit vertices are rewritten every frame, relative to the camera
         ByteBuffer bb = ByteBuffer.allocateDirect(ORBIT_SEGMENTS * 3 * 4);
@@ -422,24 +438,41 @@ public class Renderer implements GLSurfaceView.Renderer {
         orbitBuffer.position(0);
     }
 
-    // Draw orbit path for the selected object
+    // Draw orbit paths for the selected object, or all planets in the Solar System view
     private void drawOrbitPaths() {
         // Sun (cameraTarget == 0) has no orbit - it's at the center
         if (cameraTarget == SolarSystemData.SUN) return;
 
         GLES32.glUseProgram(orbitProgram);
-        GLES32.glLineWidth(2.0f);
         GLES32.glDisable(GLES32.GL_DEPTH_TEST); // Draw orbits on top
-
-        // The Moon shows its orbit around Earth, planets show their orbit around the Sun
-        fillOrbitBuffer(cameraTarget);
-        GLES32.glVertexAttribPointer(orbitPositionHandler, 3, GLES32.GL_FLOAT, false, 0, orbitBuffer);
         GLES32.glEnableVertexAttribArray(orbitPositionHandler);
         GLES32.glUniformMatrix4fv(orbitMatrixHandler, 1, false, viewProjMatrix, 0);
-        GLES32.glDrawArrays(GLES32.GL_LINE_LOOP, 0, ORBIT_SEGMENTS);
+
+        if (cameraTarget == SolarSystemData.SOLAR_SYSTEM) {
+            // Thin faint orbit lines for every planet
+            GLES32.glLineWidth(1.0f);
+            GLES32.glUniform1f(orbitAlphaHandler, SYSTEM_ORBIT_ALPHA);
+            for (int body = SolarSystemData.MERCURY; body <= SolarSystemData.NEPTUNE; body++) {
+                if (body != SolarSystemData.MOON) {
+                    drawOrbit(body);
+                }
+            }
+        } else {
+            // The Moon shows its orbit around Earth, planets show their orbit around the Sun
+            GLES32.glLineWidth(2.0f);
+            GLES32.glUniform1f(orbitAlphaHandler, SELECTED_ORBIT_ALPHA);
+            drawOrbit(cameraTarget);
+        }
 
         GLES32.glDisableVertexAttribArray(orbitPositionHandler);
         GLES32.glEnable(GLES32.GL_DEPTH_TEST);
+    }
+
+    // Draw the orbit line of one body
+    private void drawOrbit(int body) {
+        fillOrbitBuffer(body);
+        GLES32.glVertexAttribPointer(orbitPositionHandler, 3, GLES32.GL_FLOAT, false, 0, orbitBuffer);
+        GLES32.glDrawArrays(GLES32.GL_LINE_LOOP, 0, ORBIT_SEGMENTS);
     }
 
     // Update viewport size when surface size changes (the projection is rebuilt every frame)
@@ -475,7 +508,13 @@ public class Renderer implements GLSurfaceView.Renderer {
 
     // Get how many radii of the target the camera must stay away from it
     private float getMinDistanceRadii(int target) {
+        if (target == SolarSystemData.SOLAR_SYSTEM) return solarSystemMinDistanceRadii;
         return target == SolarSystemData.MOON ? minCameraDistanceRadii * moonMinDistanceFactor : minCameraDistanceRadii;
+    }
+
+    // Get the smallest zoom level of a camera target
+    private float getMinScale(int target) {
+        return target == SolarSystemData.SOLAR_SYSTEM ? solarSystemMinScale : minScale;
     }
 
     // Place the camera at the origin and build the view and projection matrices for this frame
@@ -626,18 +665,21 @@ public class Renderer implements GLSurfaceView.Renderer {
         float[] markers = markerBuffers[markerWriteIndex];
         float projectionScale = (surfaceHeight / 2.0f) / (float) Math.tan(Math.toRadians(fieldOfView / 2.0));
 
-        // Find where the focused body is so markers hidden behind it can be skipped
+        // Find where the focused body is so markers hidden behind it can be skipped (the Solar System view has no body to hide behind)
         setRelativePosition(cameraTarget);
         Matrix.multiplyMV(clipPosition, 0, viewProjMatrix, 0, relativePosition, 0);
         float targetX = (clipPosition[0] / clipPosition[3] * 0.5f + 0.5f) * surfaceWidth;
         float targetY = (0.5f - clipPosition[1] / clipPosition[3] * 0.5f) * surfaceHeight;
         float targetDepth = clipPosition[3];
-        float targetRadius = (float) SolarSystemData.radiusUnits(cameraTarget) * projectionScale / targetDepth;
+        float targetRadius = cameraTarget == SolarSystemData.SOLAR_SYSTEM ? 0.0f
+                : (float) SolarSystemData.radiusUnits(cameraTarget) * projectionScale / targetDepth;
 
         for (int body = 0; body < SolarSystemData.BODY_COUNT; body++) {
             int base = body * 4;
             markers[base + 3] = 0.0f;
             if (body == cameraTarget) continue;
+            // The Moon sits on top of Earth in the Solar System view, so only its planet is marked
+            if (body == SolarSystemData.MOON && cameraTarget == SolarSystemData.SOLAR_SYSTEM) continue;
 
             setRelativePosition(body);
             Matrix.multiplyMV(clipPosition, 0, viewProjMatrix, 0, relativePosition, 0);
@@ -667,9 +709,22 @@ public class Renderer implements GLSurfaceView.Renderer {
             newZoomScale = maxZoomForDistance;
         }
 
+        // Zooming out past Neptune opens the Solar System view
+        if (cameraTarget == SolarSystemData.NEPTUNE && zoomScale <= minScale * 1.001f && scaleFactor < 1.0f) {
+            zoomOutPull *= scaleFactor;
+            if (zoomOutPull < zoomOutPullLimit) {
+                zoomOutPull = 1.0f;
+                cycleCameraTarget(true);
+                return;
+            }
+        } else {
+            zoomOutPull = 1.0f;
+        }
+
         // Clamp to general min/max scale
-        if (newZoomScale < minScale) {
-            zoomScale = minScale;
+        float smallestScale = getMinScale(cameraTarget);
+        if (newZoomScale < smallestScale) {
+            zoomScale = smallestScale;
         } else zoomScale = Math.min(newZoomScale, maxScale);
     }
 
@@ -679,7 +734,7 @@ public class Renderer implements GLSurfaceView.Renderer {
         cameraElevation = clampElevation(elevation);
     }
 
-    // Cycle camera target through all celestial bodies: Sun → Mercury → Venus → Earth → Moon → Mars → Jupiter → Saturn → Uranus → Neptune → Sun
+    // Cycle camera target through all celestial bodies: Sun → Mercury → Venus → Earth → Moon → Mars → Jupiter → Saturn → Uranus → Neptune → Solar System → Sun
     public synchronized void cycleCameraTarget(boolean swipeLeft) {
         if (!isTransitioning) {
             // Store the current camera target position as the start of transition
@@ -687,12 +742,22 @@ public class Renderer implements GLSurfaceView.Renderer {
             transitionStartRadius = SolarSystemData.radiusUnits(cameraTarget);
 
             isTransitioning = true;
+            int previousTarget = cameraTarget;
             if (swipeLeft) {
                 // Swipe left: forward through all planets
-                cameraTarget = (cameraTarget + 1) % SolarSystemData.BODY_COUNT;
+                cameraTarget = (cameraTarget + 1) % SolarSystemData.TARGET_COUNT;
             } else {
                 // Swipe right: backward through all planets
-                cameraTarget = (cameraTarget + SolarSystemData.BODY_COUNT - 1) % SolarSystemData.BODY_COUNT;
+                cameraTarget = (cameraTarget + SolarSystemData.TARGET_COUNT - 1) % SolarSystemData.TARGET_COUNT;
+            }
+
+            // The Solar System view looks down at the orbits, every other view looks from the side
+            if (cameraTarget == SolarSystemData.SOLAR_SYSTEM) {
+                cameraElevation = solarSystemElevation;
+                zoomScale = 1.0f;
+            } else if (previousTarget == SolarSystemData.SOLAR_SYSTEM) {
+                cameraElevation = 0.0f;
+                zoomScale = 1.0f;
             }
             transitionProgress = 0.0f;
         }

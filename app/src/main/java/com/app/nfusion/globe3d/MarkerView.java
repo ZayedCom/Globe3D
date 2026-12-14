@@ -4,6 +4,8 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.RadialGradient;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.util.AttributeSet;
 import android.util.TypedValue;
@@ -20,6 +22,7 @@ public class MarkerView extends View {
     private static final float LABEL_SIZE_SP = 13.0f; // Text size of the body names
     private static final float LABEL_GAP_DP = 6.0f; // Gap between the ring or body edge and the name
     private static final float MAX_BODY_SCREEN_FRACTION = 0.4f; // Bodies larger than this fraction of the screen get no label
+    private static final float SUN_GLOW_RADIUS_DP = 28.0f; // Radius of the Sun glow
 
     // Private instance variables
     private Renderer renderer; // Renderer that publishes the marker data of each frame
@@ -27,6 +30,7 @@ public class MarkerView extends View {
     private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG); // Paint for the ring markers
     private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG); // Paint for the body names
     private final float density; // Screen density used to convert dp to pixels
+    private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG); // Paint for the glow that stands in for a Sun too small to see
 
     // Initialize MarkerView with default context
     public MarkerView(Context context) {
@@ -50,6 +54,10 @@ public class MarkerView extends View {
         labelPaint.setTextSize(TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_SP, LABEL_SIZE_SP, getResources().getDisplayMetrics()));
         labelPaint.setShadowLayer(2.0f * density, density, density, Color.BLACK);
+
+        // Warm glow in the color of the sunlight, centered on the origin and moved with the canvas
+        glowPaint.setShader(new RadialGradient(0.0f, 0.0f, SUN_GLOW_RADIUS_DP * density,
+                new int[]{0xFFFFE9C0, 0x99FFB45A, 0x00FFB45A}, new float[]{0.0f, 0.25f, 1.0f}, Shader.TileMode.CLAMP));
     }
 
     // Set the renderer whose marker data is drawn and start drawing
@@ -81,6 +89,14 @@ public class MarkerView extends View {
             if (x < 0 || x > getWidth() || y < 0 || y > getHeight() || bodyRadius > maxBodyRadius) continue;
 
             // Bodies smaller than the ring get the ring, larger bodies are visible themselves and only get the name
+            if (body == SolarSystemData.SUN && bodyRadius < ringRadius) {
+                // A Sun too small to see is drawn as a glow without a name
+                canvas.save();
+                canvas.translate(x, y);
+                canvas.drawCircle(0.0f, 0.0f, SUN_GLOW_RADIUS_DP * density, glowPaint);
+                canvas.restore();
+                continue;
+            }
             float edge = Math.max(ringRadius, bodyRadius);
             if (bodyRadius < ringRadius) {
                 canvas.drawCircle(x, y, ringRadius, ringPaint);
