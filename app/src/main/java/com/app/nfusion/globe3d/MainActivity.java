@@ -32,7 +32,6 @@ import android.view.animation.Animation;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.LinearInterpolator;
 import android.view.animation.Transformation;
-import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -76,6 +75,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TimeZone;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 public class MainActivity extends ComponentActivity {
 
@@ -87,7 +87,7 @@ public class MainActivity extends ComponentActivity {
     private static final int MENU_ANIM_STAGGER = 20; // Delay between consecutive menu items in milliseconds
     private static final int MENU_SLIDE_DP = 8; // Distance each menu item slides in density-independent pixels
     private static final int SKY_SLIDER_MAX_DAYS = 730; // Range of the date slider in days from today
-    private static final double[] TIME_RATES = {-10000.0, -1000.0, -1.0, 1.0, 1000.0, 10000.0}; // Rates the rewind and fast forward buttons step through
+    private static final double[] TIME_RATES = {-10000.0, -1000.0, -1.0, 1.0, 1000.0, 10000.0}; // Rates the rewind and fast-forward buttons step through
     private static final double LIVE_TOLERANCE_DAYS = 5.0 / 86400.0; // How close to the device clock the simulation must be to count as live
     private static final int QUIZ_LENGTH = 10; // Questions in one round of the quiz
     private static final int QUIZ_POINTS = 10; // Points for a correct answer
@@ -143,7 +143,7 @@ public class MainActivity extends ComponentActivity {
     private LinearLayout planetCard; // Card with the quick facts of the focused body that expands into all its details
     private ScrollView cardScroll; // Scrolling area of the card
     private int infoExtraStart = 0; // Index of the first row in the card that only shows when the card is expanded
-    private View cardButtons; // Row with the All details and Show moons buttons
+    private View cardButtons; // Row with the details and Show moons buttons
     private ValueAnimator infoAnimator; // Animation that expands the card
     private boolean infoOpen = false; // Whether the planet info card is open
     private boolean infoExpanded = false; // Whether the card is expanded into all the details
@@ -463,7 +463,7 @@ public class MainActivity extends ComponentActivity {
             button.setImageTintList(getColorStateList(R.color.tint_on_selected));
         }
 
-        // Rewind and fast forward step through the rates, rewind can go negative
+        // Rewind and fast-forward step through the rates, rewind can go negative
         rewind.setOnClickListener(v -> stepTimeRate(-1));
         forward.setOnClickListener(v -> stepTimeRate(1));
         btnTimePlay.setOnClickListener(v -> renderer.setPaused(!renderer.isPaused()));
@@ -559,7 +559,7 @@ public class MainActivity extends ComponentActivity {
                 eclipseYearStart.clear();
                 for (int i = 0; i < eclipses.size(); i++) {
                     int year = eclipses.get(i).utYear;
-                    if (eclipseYears.isEmpty() || eclipseYears.get(eclipseYears.size() - 1) != year) {
+                    if (eclipseYears.isEmpty() || eclipseYears.getLast() != year) {
                         eclipseYears.add(year);
                         eclipseYearStart.add(i);
                     }
@@ -809,17 +809,17 @@ public class MainActivity extends ComponentActivity {
         int target = renderer.getCameraTarget();
         layersTarget = target;
         if (target == SolarSystemData.EARTH) {
-            addLayerSwitch(list, R.string.layer_atmosphere_glow, KEY_LAYER_ATMOSPHERE, true, renderer::setLayerAtmosphere);
-            addLayerSwitch(list, R.string.layer_clouds, KEY_LAYER_CLOUDS, true, renderer::setLayerClouds);
-            addLayerSwitch(list, R.string.layer_city_lights, KEY_LAYER_CITY_LIGHTS, true, renderer::setLayerCityLights);
+            addLayerSwitch(list, R.string.layer_atmosphere_glow, KEY_LAYER_ATMOSPHERE, renderer::setLayerAtmosphere);
+            addLayerSwitch(list, R.string.layer_clouds, KEY_LAYER_CLOUDS, renderer::setLayerClouds);
+            addLayerSwitch(list, R.string.layer_city_lights, KEY_LAYER_CITY_LIGHTS, renderer::setLayerCityLights);
         } else if (target == SolarSystemData.VENUS) {
             addVenusLayers(list);
         } else {
-            addLayerSwitch(list, R.string.layer_orbits, KEY_LAYER_ORBITS, true, renderer::setLayerOrbits);
-            addLayerSwitch(list, R.string.layer_asteroid_belt, KEY_LAYER_BELT, true, renderer::setLayerBelt);
-            addLayerSwitch(list, R.string.layer_comets, KEY_LAYER_COMETS, true, renderer::setLayerComets);
-            addLayerSwitch(list, R.string.layer_moons, KEY_LAYER_MOONS, true, renderer::setLayerMoons);
-            addLayerSwitch(list, R.string.layer_labels, KEY_LAYER_LABELS, true, renderer::setLayerLabels);
+            addLayerSwitch(list, R.string.layer_orbits, KEY_LAYER_ORBITS, renderer::setLayerOrbits);
+            addLayerSwitch(list, R.string.layer_asteroid_belt, KEY_LAYER_BELT, renderer::setLayerBelt);
+            addLayerSwitch(list, R.string.layer_comets, KEY_LAYER_COMETS, renderer::setLayerComets);
+            addLayerSwitch(list, R.string.layer_moons, KEY_LAYER_MOONS, renderer::setLayerMoons);
+            addLayerSwitch(list, R.string.layer_labels, KEY_LAYER_LABELS, renderer::setLayerLabels);
         }
 
         // The performance info is toggled here too, it is not saved
@@ -846,10 +846,10 @@ public class MainActivity extends ComponentActivity {
     }
 
     // Add a saved layer toggle that applies its value to the renderer
-    private void addLayerSwitch(LinearLayout parent, int labelResource, String key, boolean defaultValue, java.util.function.Consumer<Boolean> apply) {
+    private void addLayerSwitch(LinearLayout parent, int labelResource, String key, Consumer<Boolean> apply) {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         MaterialSwitch toggle = createSwitch(labelResource);
-        toggle.setChecked(prefs.getBoolean(key, defaultValue));
+        toggle.setChecked(prefs.getBoolean(key, true));
         toggle.setOnCheckedChangeListener((button, checked) -> {
             prefs.edit().putBoolean(key, checked).apply();
             apply.accept(checked);
@@ -1201,21 +1201,15 @@ public class MainActivity extends ComponentActivity {
         }
     }
 
-    // One multiple-choice question of the quiz
-    private static class QuizQuestion {
-        final String planet; // Name of the planet the question is about, the camera flies to it
-        final String question; // Text of the question
-        final String[] options; // The four answers
-        final int answer; // Index of the correct answer
-        final String explanation; // One line that explains the answer
-
-        QuizQuestion(String planet, String question, String[] options, int answer, String explanation) {
-            this.planet = planet;
-            this.question = question;
-            this.options = options;
-            this.answer = answer;
-            this.explanation = explanation;
-        }
+    /**
+     * @param planet      Name of the planet the question is about, the camera flies to it
+     * @param question    Text of the question
+     * @param options     The four answers
+     * @param answer      Index of the correct answer
+     * @param explanation One line that explains the answer
+     */ // One multiple-choice question of the quiz
+        private record QuizQuestion(String planet, String question, String[] options, int answer,
+                                    String explanation) {
     }
 
     // Find the views of the quiz card and set up its buttons
@@ -1250,7 +1244,7 @@ public class MainActivity extends ComponentActivity {
             while ((read = stream.read(buffer)) != -1) {
                 bytes.write(buffer, 0, read);
             }
-            JSONArray array = new JSONObject(bytes.toString(StandardCharsets.UTF_8.name())).getJSONArray("questions");
+            JSONArray array = new JSONObject(bytes.toString(StandardCharsets.UTF_8)).getJSONArray("questions");
             for (int i = 0; i < array.length(); i++) {
                 JSONObject item = array.getJSONObject(i);
                 JSONArray options = item.getJSONArray("options");

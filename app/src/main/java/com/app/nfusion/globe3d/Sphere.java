@@ -52,7 +52,6 @@ public class Sphere {
     private int programEarth; // OpenGL shader program ID for rendering Earth
     private int programPlanet; // OpenGL shader program ID for rendering planets with realistic lighting
     private int programBackground; // OpenGL shader program ID for rendering background
-    private int programMotionBlur; // OpenGL shader program ID for motion blur effect
     private int programSun; // OpenGL shader program ID for rendering Sun
     private int programRings; // OpenGL shader program ID for rendering rings
     private int programShell; // OpenGL shader program ID for rendering additive atmosphere shells
@@ -116,26 +115,17 @@ public class Sphere {
     // Private instance variables - Shader uniforms - Background
     private int backgroundTextureUniformHandler; // Shader uniform location for background texture
 
-    // Private instance variables - Shader uniforms - Motion blur
-    private int motionBlurTextureUniformHandler; // Shader uniform location for motion blur texture
-    private int motionBlurIntensityHandler; // Shader uniform location for motion blur intensity
-    private int motionBlurCloudTextureUniformHandler; // Shader uniform location for motion blur cloud texture
-    private int motionBlurCloudRotationUniformHandler; // Shader uniform location for motion blur cloud rotation
-    private int motionBlurCloudAlphaUniformHandler; // Shader uniform location for motion blur cloud alpha
-
     // Private instance variables - Shader uniforms - Rings
     private int ringTextureUniformHandler; // Shader uniform location for ring texture
 
     // Private instance variables - Shader uniforms - Matrices
     private int matrixHandler; // Shader uniform location for MVP transformation matrix
     private int matrixHandlerBackground; // Shader uniform location for background MVP matrix
-    private int matrixHandlerMotionBlur; // Shader uniform location for motion blur MVP matrix
     private int matrixHandlerSun; // Shader uniform location for Sun MVP matrix
     private int matrixHandlerPlanet; // Shader uniform location for planet MVP matrix
     private int ringMatrixHandler; // Shader uniform location for ring MVP matrix
 
     // Initialize the sphere geometry, shaders, and OpenGL programs
-    @SuppressWarnings("SpellCheckingInspection")
     public void init() {
         generateSphere();
         generateRings();
@@ -316,40 +306,6 @@ public class Sphere {
                         "  gl_FragColor = vec4(finalColor, sunColor.a);" +                               // Output final color with glow
                         "}";
 
-        // Fragment shader code for rendering with motion blur effect
-        String motionBlurFragmentShaderCode =
-                "precision mediump float;" +                                                            // Set floating-point precision
-                        "uniform sampler2D uEarthTexture;" +                                            // Uniform sampler for texture
-                        "uniform sampler2D uCloudTexture;" +                                            // Uniform sampler for cloud texture
-                        "uniform float uBlurIntensity;" +                                              // Uniform for blur intensity control
-                        "uniform float uCloudRotation;" +                                               // Uniform for cloud rotation (degrees)
-                        "uniform float uCloudAlpha;" +                                                  // Uniform for cloud transparency
-                        "varying vec2 vTexCoord;" +                                                     // Varying variable to receive texture coordinates from vertex shader
-                        "void main() {" +
-                        "  vec4 baseColor = texture2D(uEarthTexture, vTexCoord);" +                    // Sample original texture color
-                        "  vec2 center = vec2(0.5, 0.5);" +                                            // Calculate texture center point
-                        "  vec2 dir = normalize(vTexCoord - center);" +                                // Direction vector from center
-                        "  float dist = distance(vTexCoord, center);" +                                 // Distance from center for blur strength
-                        "  vec4 blurColor = vec4(0.0);" +                                               // Initialize blur color accumulator
-                        "  float samples = 8.0;" +                                                      // Number of samples for blur effect
-                        "  for (float i = 0.0; i < 8.0; i++) {" +                                      // Accumulate blur samples
-                        "    float offset = (i / samples) * uBlurIntensity * dist;" +                  // Offset based on sample index and blur intensity
-                        "    vec2 sampleCoord = vTexCoord + dir * offset;" +                            // Sample coordinate along direction vector
-                        "    blurColor += texture2D(uEarthTexture, sampleCoord);" +                     // Accumulate color from sample
-                        "  }" +
-                        "  blurColor /= samples;" +                                                     // Average blur color
-                        "  vec3 blurredEarth = mix(baseColor.rgb, blurColor.rgb, clamp(uBlurIntensity, 0.0, 1.0));" + // Blend blurred and base earth color
-                        "  float rotationOffset = uCloudRotation / 360.0;" +                            // Convert rotation degrees to texture offset
-                        "  float rotatedU = mod(vTexCoord.x + rotationOffset, 1.0);" +                  // Wrap horizontally for clouds
-                        "  vec2 rotatedCoord = vec2(rotatedU, vTexCoord.y);" +                          // Use rotated horizontal coordinate
-                        "  vec4 cloudSample = texture2D(uCloudTexture, rotatedCoord);" +                // Sample cloud texture
-                        "  float cloudMask = cloudSample.r;" +                                          // Use grayscale intensity as mask
-                        "  float blendFactor = cloudMask * uCloudAlpha;" +                              // Scale by desired alpha
-                        "  vec3 cloudColor = vec3(cloudMask);" +                                        // Convert intensity to RGB
-                        "  vec3 finalColor = mix(blurredEarth, cloudColor, clamp(blendFactor, 0.0, 1.0));" + // Overlay clouds onto blurred earth
-                        "  gl_FragColor = vec4(finalColor, baseColor.a);" +                             // Output final color with alpha
-                        "}";
-
         int vertexShader = loadShader(GLES32.GL_VERTEX_SHADER, vertexShaderCode);
         int earthVertexShader = loadShader(GLES32.GL_VERTEX_SHADER, earthVertexShaderCode);
         int planetVertexShader = loadShader(GLES32.GL_VERTEX_SHADER, planetVertexShaderCode);
@@ -357,7 +313,6 @@ public class Sphere {
         int earthFragmentShader = loadShader(GLES32.GL_FRAGMENT_SHADER, earthFragmentShaderCode);
         int planetFragmentShader = loadShader(GLES32.GL_FRAGMENT_SHADER, planetFragmentShaderCode);
         int sunFragmentShader = loadShader(GLES32.GL_FRAGMENT_SHADER, sunFragmentShaderCode);
-        int motionBlurFragmentShader = loadShader(GLES32.GL_FRAGMENT_SHADER, motionBlurFragmentShaderCode);
 
         // Fragment shader code for rings with alpha transparency
         String ringFragmentShaderCode =
@@ -396,7 +351,6 @@ public class Sphere {
         programPlanet = createProgram("planet", planetVertexShader, planetFragmentShader);
         programSun = createProgram("sun", vertexShader, sunFragmentShader);
         programBackground = createProgram("background", vertexShader, sphereFragmentShader);
-        programMotionBlur = createProgram("motionBlur", vertexShader, motionBlurFragmentShader);
         programRings = createProgram("rings", vertexShader, ringFragmentShader);
         programShell = createProgram("shell", earthVertexShader, shellFragmentShader);
 
@@ -421,14 +375,8 @@ public class Sphere {
         sunLightDirectionUniformHandler = GLES32.glGetUniformLocation(programEarth, "uLightDirection");
         sunLightColorUniformHandler = GLES32.glGetUniformLocation(programEarth, "uLightColor");
         backgroundTextureUniformHandler = GLES32.glGetUniformLocation(programBackground, "uEarthTexture");
-        motionBlurTextureUniformHandler = GLES32.glGetUniformLocation(programMotionBlur, "uEarthTexture");
-        motionBlurCloudTextureUniformHandler = GLES32.glGetUniformLocation(programMotionBlur, "uCloudTexture");
-        motionBlurCloudRotationUniformHandler = GLES32.glGetUniformLocation(programMotionBlur, "uCloudRotation");
-        motionBlurCloudAlphaUniformHandler = GLES32.glGetUniformLocation(programMotionBlur, "uCloudAlpha");
-        motionBlurIntensityHandler = GLES32.glGetUniformLocation(programMotionBlur, "uBlurIntensity");
         matrixHandler = GLES32.glGetUniformLocation(programEarth, "uMVPMatrix");
         matrixHandlerBackground = GLES32.glGetUniformLocation(programBackground, "uMVPMatrix");
-        matrixHandlerMotionBlur = GLES32.glGetUniformLocation(programMotionBlur, "uMVPMatrix");
         matrixHandlerSun = GLES32.glGetUniformLocation(programSun, "uMVPMatrix");
         matrixHandlerPlanet = GLES32.glGetUniformLocation(programPlanet, "uMVPMatrix");
         planetTextureUniformHandler = GLES32.glGetUniformLocation(programPlanet, "uPlanetTexture");
@@ -912,31 +860,6 @@ public class Sphere {
         GLES32.glUniform1i(backgroundTextureUniformHandler, 0);
 
         GLES32.glUniformMatrix4fv(matrixHandlerBackground, 1, false, mvpMatrix, 0);
-
-        drawSphereElements(false);
-        GLES32.glEnable(GLES32.GL_DEPTH_TEST);
-    }
-
-    // Draw the background space texture with motion blur effect during transitions
-    public void drawBackgroundWithBlur(int backgroundTexture, float[] mvpMatrix, float blurIntensity) {
-        GLES32.glUseProgram(programMotionBlur);
-        GLES32.glDisable(GLES32.GL_DEPTH_TEST);
-        bindSphere(false);
-
-        GLES32.glActiveTexture(GLES32.GL_TEXTURE0);
-        GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, backgroundTexture);
-        GLES32.glUniform1i(motionBlurTextureUniformHandler, 0);
-
-        // Use a dummy texture for cloud (not used, but required by shader)
-        GLES32.glActiveTexture(GLES32.GL_TEXTURE1);
-        GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, backgroundTexture);
-        GLES32.glUniform1i(motionBlurCloudTextureUniformHandler, 1);
-
-        GLES32.glUniform1f(motionBlurIntensityHandler, blurIntensity);
-        GLES32.glUniform1f(motionBlurCloudRotationUniformHandler, 0.0f);
-        GLES32.glUniform1f(motionBlurCloudAlphaUniformHandler, 0.0f); // Disable cloud blending
-
-        GLES32.glUniformMatrix4fv(matrixHandlerMotionBlur, 1, false, mvpMatrix, 0);
 
         drawSphereElements(false);
         GLES32.glEnable(GLES32.GL_DEPTH_TEST);

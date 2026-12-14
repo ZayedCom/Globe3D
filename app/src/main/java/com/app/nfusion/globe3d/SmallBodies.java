@@ -73,7 +73,7 @@ public class SmallBodies {
                         "  vec3 position = vec3(a * cos(angle), aBelt.z, -a * sin(angle)) * 149597.8707;" +
                         "  gl_Position = uViewProj * vec4(position - uEye, 1.0);" +
                         "  gl_PointSize = uPointSize * (0.6 + 0.8 * aBelt.w);" +
-                        "  vec3 warm = mix(vec3(0.62, 0.57, 0.52), vec3(0.88, 0.80, 0.68), aBelt.w);" + // Warm greys
+                        "  vec3 warm = mix(vec3(0.62, 0.57, 0.52), vec3(0.88, 0.80, 0.68), aBelt.w);" + // Warm grays
                         "  vColor = vec4(warm, 0.35 + 0.5 * aBelt.w);" +
                         "}";
         String pointFragmentCode =
@@ -204,7 +204,7 @@ public class SmallBodies {
             putParticle(x, y, z, eye, ION_COLOR, (float) ((1.0 - along) * 0.9 * strength));
         }
 
-        // Curved dust tail along the part of the orbit the comet has just travelled
+        // Curved dust tail along the part of the orbit the comet has just traveled
         double days = DUST_TAIL_DAYS * strength;
         for (int i = 0; i < TRAIL_SAMPLES; i++) {
             SolarSystemData.cometPosition(julianDate - days * i / (TRAIL_SAMPLES - 1.0), trail[i]);

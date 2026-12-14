@@ -36,7 +36,7 @@ public class Renderer implements GLSurfaceView.Renderer {
     private static final float focusAnimationSpeed = 6.0f; // How quickly the shift and the blur fade in and out
 
     // Static constants - Picking and markers
-    public static final int NO_BODY = -1; // Result of a pick that did not hit any body
+    public static final int NO_BODY = -1; // Result of a pick that did not hit a body
     public static final int MARKER_BELT = SolarSystemData.BODY_COUNT; // Marker slot of the asteroid belt label
     public static final int MARKER_COMET = SolarSystemData.BODY_COUNT + 1; // Marker slot of the comet label
     public static final int MARKER_MOON_FIRST = SolarSystemData.BODY_COUNT + 2; // Marker slot of the first major moon
@@ -132,9 +132,6 @@ public class Renderer implements GLSurfaceView.Renderer {
     private float farPlane = 1000.0f; // Far clipping plane distance of the current frame
     private int surfaceWidth = 1; // Width of the surface in pixels
     private int surfaceHeight = 1; // Height of the surface in pixels
-    private float targetScreenX; // Screen x of the focused body in pixels
-    private float targetScreenY; // Screen y of the focused body in pixels
-    private float targetScreenRadius; // Apparent radius of the focused body in pixels
 
     // Private instance variables - Planet focus (planet at the top with a card below, used by the planet info and the quiz)
     private volatile boolean focusShifted = false; // Whether the planet is moved to the top of the screen
@@ -401,7 +398,7 @@ public class Renderer implements GLSurfaceView.Renderer {
     public synchronized void setPlanetFocus(boolean shifted, boolean blurred, boolean spinning) {
         boolean active = shifted || blurred || spinning;
         if (active && !focusAnglesSaved) {
-            // Remember the view so it can be restored afterwards
+            // Remember the view so it can be restored afterward
             savedAzimuth = cameraAzimuth;
             savedElevation = cameraElevation;
             focusAnglesSaved = true;
@@ -678,8 +675,7 @@ public class Renderer implements GLSurfaceView.Renderer {
                         "}";
 
         // Simple fragment shader for white orbit lines with adjustable opacity
-        @SuppressWarnings("SpellCheckingInspection")
-        String orbitFragmentShaderCode =
+            String orbitFragmentShaderCode =
                 "precision mediump float;" +
                         "uniform float uAlpha;" +
                         "void main() {" +
@@ -932,7 +928,7 @@ public class Renderer implements GLSurfaceView.Renderer {
         }
     }
 
-    // Turn an Earth-fixed vector (x to longitude 0, y to longitude 90 east, z to the north pole) into world space, scaled
+    // Turn an Earth-fixed vector (x to longitude 0, y to longitude 90 east, z to the North Pole) into world space, scaled
     private void rotateEarthFixed(double[] earthFixed, double[] out, double scale) {
         // The sphere texture has longitude 0 at local -x and the pole at local y
         vectorScratch[0] = (float) -earthFixed[0];
@@ -1302,7 +1298,7 @@ public class Renderer implements GLSurfaceView.Renderer {
         float[] markers = markerBuffers[markerWriteIndex];
         float projectionScale = (surfaceHeight / 2.0f) / (float) Math.tan(Math.toRadians(fieldOfView / 2.0));
 
-        // Find where the focused body is so markers hidden behind it can be skipped (the Solar System view has no body to hide behind)
+        // Find where the focused body is so markers hidden behind it can be skipped (the Solar System view has nothing to hide behind)
         setRelativePosition(cameraTarget);
         Matrix.multiplyMV(clipPosition, 0, viewProjMatrix, 0, relativePosition, 0);
         float targetX = (clipPosition[0] / clipPosition[3] * 0.5f + 0.5f) * surfaceWidth;
@@ -1310,9 +1306,6 @@ public class Renderer implements GLSurfaceView.Renderer {
         float targetDepth = clipPosition[3];
         float targetRadius = cameraTarget == SolarSystemData.SOLAR_SYSTEM ? 0.0f
                 : (float) SolarSystemData.radiusUnits(cameraTarget) * projectionScale / targetDepth;
-        targetScreenX = targetX;
-        targetScreenY = targetY;
-        targetScreenRadius = targetRadius;
 
         for (int slot = 0; slot < MARKER_COUNT; slot++) {
             markers[slot * 4 + 3] = 0.0f;
@@ -1626,7 +1619,7 @@ public class Renderer implements GLSurfaceView.Renderer {
         GLES32.glEnable(GLES32.GL_BLEND);
     }
 
-    // Draw the offscreen scene to the screen blurred, the focused planet is drawn sharp on top afterwards
+    // Draw the offscreen scene to the screen blurred, the focused planet is drawn sharp on top afterward
     private void drawGaussianPass() {
         GLES32.glBindFramebuffer(GLES32.GL_FRAMEBUFFER, 0);
         GLES32.glClear(GLES32.GL_COLOR_BUFFER_BIT | GLES32.GL_DEPTH_BUFFER_BIT);

@@ -190,11 +190,6 @@ public class ArRenderer implements GLSurfaceView.Renderer {
         showLabels = visible;
     }
 
-    // Whether the planet names are drawn
-    public boolean isShowLabels() {
-        return showLabels;
-    }
-
     // Set whether the planets move in real time
     public void setRealSpeed(boolean real) {
         // Continue from the current date so the planets do not jump

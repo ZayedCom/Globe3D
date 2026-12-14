@@ -16,7 +16,6 @@ public final class SolarSystemData {
     public static final int NEPTUNE = 9; // Index of Neptune
     public static final int BODY_COUNT = 10; // Number of bodies
     public static final int SOLAR_SYSTEM = 10; // Index of the Solar System view, a camera target that is not a body
-    public static final int TARGET_COUNT = 11; // Number of camera targets reached by swiping (all bodies plus the Solar System view)
     public static final int MOON_FIRST = 11; // Index of the first major moon, moons are camera targets reached by tapping
     public static final int MOON_COUNT = 7; // Number of major moons: Io, Europa, Ganymede, Callisto, Titan, Phobos, Deimos
     public static final int ALL_TARGET_COUNT = 18; // Number of camera targets including the major moons
@@ -82,20 +81,6 @@ public final class SolarSystemData {
             0.67125 // Neptune
     };
 
-    // Static constants - Orbital periods in days around the Sun (Moon around Earth)
-    public static final double[] ORBITAL_PERIOD_DAYS = {
-            0.0, // Sun
-            87.969, // Mercury
-            224.701, // Venus
-            365.256, // Earth
-            MOON_ORBIT_PERIOD_DAYS, // Moon
-            686.980, // Mars
-            4332.589, // Jupiter
-            10759.22, // Saturn
-            30685.4, // Uranus
-            60189.0 // Neptune
-    };
-
     // Static constants - JPL "Approximate Positions of the Planets" Table 1, valid 1800 AD to 2050 AD, mean ecliptic and equinox of J2000
     // Each row is {a (au), e, I (deg), L (deg), long.peri. (deg), long.node. (deg)} followed by the same six rates per century
     // Earth uses the Earth-Moon barycenter row
@@ -130,14 +115,6 @@ public final class SolarSystemData {
             return MOON_RADIUS_KM[body - MOON_FIRST] / KM_PER_UNIT;
         }
         return RADIUS_KM[body] / KM_PER_UNIT;
-    }
-
-    // Get the target index of the first major moon of a planet, or -1 when it has none
-    public static int firstMoonOf(int planet) {
-        for (int moon = 0; moon < MOON_COUNT; moon++) {
-            if (MOON_PARENT[moon] == planet) return MOON_FIRST + moon;
-        }
-        return -1;
     }
 
     // Get how many major moons a planet has

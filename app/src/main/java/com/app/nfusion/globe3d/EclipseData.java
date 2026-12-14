@@ -6,9 +6,9 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.text.DateFormatSymbols;
 import java.util.ArrayList;
@@ -239,14 +239,14 @@ public class EclipseData {
 
     // Read a text asset
     private static String readAsset(Context context, String name) throws IOException {
-        try (InputStream stream = context.getAssets().open(name)) {
-            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
+        try (Reader reader = new InputStreamReader(context.getAssets().open(name), StandardCharsets.UTF_8)) {
+            StringBuilder text = new StringBuilder();
+            char[] buffer = new char[8192];
             int read;
-            while ((read = stream.read(buffer)) != -1) {
-                bytes.write(buffer, 0, read);
+            while ((read = reader.read(buffer)) != -1) {
+                text.append(buffer, 0, read);
             }
-            return bytes.toString(StandardCharsets.UTF_8.name());
+            return text.toString();
         }
     }
 
