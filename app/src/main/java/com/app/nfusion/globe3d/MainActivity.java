@@ -59,9 +59,9 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
@@ -559,7 +559,7 @@ public class MainActivity extends ComponentActivity {
                 eclipseYearStart.clear();
                 for (int i = 0; i < eclipses.size(); i++) {
                     int year = eclipses.get(i).utYear;
-                    if (eclipseYears.isEmpty() || eclipseYears.getLast() != year) {
+                    if (i == 0 || eclipses.get(i - 1).utYear != year) {
                         eclipseYears.add(year);
                         eclipseYearStart.add(i);
                     }
@@ -1237,14 +1237,14 @@ public class MainActivity extends ComponentActivity {
     // Read the bundled questions the first time the quiz opens
     private void loadQuizQuestions() {
         if (!quizBank.isEmpty()) return;
-        try (InputStream stream = getResources().openRawResource(R.raw.quiz)) {
-            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            byte[] buffer = new byte[4096];
+        try (Reader reader = new InputStreamReader(getResources().openRawResource(R.raw.quiz), StandardCharsets.UTF_8)) {
+            StringBuilder text = new StringBuilder();
+            char[] buffer = new char[4096];
             int read;
-            while ((read = stream.read(buffer)) != -1) {
-                bytes.write(buffer, 0, read);
+            while ((read = reader.read(buffer)) != -1) {
+                text.append(buffer, 0, read);
             }
-            JSONArray array = new JSONObject(bytes.toString(StandardCharsets.UTF_8)).getJSONArray("questions");
+            JSONArray array = new JSONObject(text.toString()).getJSONArray("questions");
             for (int i = 0; i < array.length(); i++) {
                 JSONObject item = array.getJSONObject(i);
                 JSONArray options = item.getJSONArray("options");
