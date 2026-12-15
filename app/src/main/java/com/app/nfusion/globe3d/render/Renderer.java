@@ -169,6 +169,13 @@ public class Renderer implements GLSurfaceView.Renderer {
     private volatile boolean focusSpinning = false; // Whether the planet spins visibly
     private float focusShiftAmount = 0.0f; // Animated amount of the shift (0 to 1)
     private float focusBlurAmount = 0.0f; // Animated amount of the blur (0 to 1)
+    private boolean dateAnimating = false; // Whether the date is gliding to the device clock
+    private double dateStart; // Julian date where the glide started
+    private float dateElapsed; // Seconds since the glide started
+    private float dateDuration = 1.0f; // Seconds the glide takes
+    private static final float DATE_GLIDE_MIN_SECONDS = 0.6f; // Shortest glide to the current time
+    private static final float DATE_GLIDE_SECONDS_PER_DECADE = 0.35f; // Extra seconds for every tenfold increase in the distance in days
+    private static final float DATE_GLIDE_MAX_SECONDS = 2.5f; // Longest glide to the current time
     private float zoomBlurWanted = 0.0f; // Blur the closest zoom asks for this frame (0 to 1)
     private float zoomBlurAmount = 0.0f; // Animated amount of the blur of the closest zoom (0 to 1)
     private float focusSpinAngle = 0.0f; // Extra spin angle of the focused planet in degrees
@@ -377,6 +384,21 @@ public class Renderer implements GLSurfaceView.Renderer {
     // Set the simulated date as a Julian date
     public synchronized void setJulianDate(double julianDate) {
         this.julianDate = julianDate;
+        dateAnimating = false;
+    }
+
+    // Whether the simulated date is gliding to the device clock
+    public synchronized boolean isDateGliding() {
+        return dateAnimating;
+    }
+
+    // Glide the simulated date to the device clock instead of jumping, the longer the trip the longer it takes
+    public synchronized void animateToNow() {
+        dateStart = julianDate;
+        double distanceDays = Math.abs(SolarSystemData.julianDateFromMillis(System.currentTimeMillis()) - julianDate);
+        dateDuration = (float) Math.min(DATE_GLIDE_MAX_SECONDS, DATE_GLIDE_MIN_SECONDS + DATE_GLIDE_SECONDS_PER_DECADE * Math.log10(1.0 + distanceDays));
+        dateElapsed = 0.0f;
+        dateAnimating = true;
     }
 
     // Get the simulated seconds that pass per real second
@@ -1009,8 +1031,23 @@ public class Renderer implements GLSurfaceView.Renderer {
             focusSpinAngle = (focusSpinAngle + focusSpinDegreesPerSecond * deltaSeconds) % 360.0f;
         }
         synchronized (this) {
-            if (!isPaused) {
+            if (dateAnimating) {
+                // Ease out of the old date and into the current time, which is read again each frame so the glide lands exactly on it
+                dateElapsed += deltaSeconds;
+                float progress = Math.min(1.0f, dateElapsed / dateDuration);
+                float eased = progress * progress * (3.0f - 2.0f * progress);
+                double now = SolarSystemData.julianDateFromMillis(System.currentTimeMillis());
+                julianDate = dateStart + (now - dateStart) * eased;
+                if (progress >= 1.0f) {
+                    dateAnimating = false;
+                }
+            } else if (!isPaused) {
                 julianDate += deltaSeconds * timeRate / SolarSystemData.SECONDS_PER_DAY;
+            }
+            // The clock stays between 1990 and 2040, an eclipse replay may go outside that range
+            if (eclipse == null) {
+                julianDate = Math.clamp(julianDate, SolarSystemData.julianDateFromMillis(SolarSystemData.MIN_MILLIS),
+                        SolarSystemData.julianDateFromMillis(SolarSystemData.MAX_MILLIS));
             }
         }
         updatePositions();

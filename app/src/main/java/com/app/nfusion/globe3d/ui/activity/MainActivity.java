@@ -96,8 +96,7 @@ public class MainActivity extends ComponentActivity {
     private static final int MENU_ANIM_DURATION = 150; // Duration of each menu item fade and slide in milliseconds
     private static final int MENU_ANIM_STAGGER = 20; // Delay between consecutive menu items in milliseconds
     private static final int MENU_SLIDE_DP = 8; // Distance each menu item slides in density-independent pixels
-    private static final int SKY_SLIDER_MAX_DAYS = 730; // Range of the date slider in days from today
-    private static final double[] TIME_RATES = {-10000.0, -1000.0, -1.0, 1.0, 1000.0, 10000.0}; // Rates the rewind and fast-forward buttons step through
+    private static final double[] TIME_RATES = {-100000.0, -10000.0, -1000.0, 1.0, 1000.0, 10000.0, 100000.0}; // Rates the rewind and fast-forward buttons step through
     private static final double LIVE_TOLERANCE_DAYS = 5.0 / 86400.0; // How close to the device clock the simulation must be to count as live
     private static final int QUIZ_LENGTH = 10; // Questions in one round of the quiz
     private static final int QUIZ_POINTS = 10; // Points for a correct answer
@@ -188,9 +187,9 @@ public class MainActivity extends ComponentActivity {
     private TextView tvTime; // UTC time of the simulated date
     private TextView tvTimeStatus; // Date and speed of the simulation
     private ImageButton btnTimePlay; // Play and pause button of the time controls
-    private TextView segmentSpeed1; // Segment that sets the speed to 1x
     private TextView segmentSpeed1000; // Segment that sets the speed to 1,000x
     private TextView segmentSpeed10000; // Segment that sets the speed to 10,000x
+    private TextView segmentSpeed100000; // Segment that sets the speed to 100,000x
     private TextView segmentLive; // Segment that sets the simulation to the device clock
     private final DateFormat utcTimeFormat = new SimpleDateFormat("HH:mm:ss", Locale.US); // Format of the UTC time
     private final DateFormat utcDateFormat = new SimpleDateFormat("d MMM yyyy", Locale.getDefault()); // Format of the UTC date
@@ -211,6 +210,8 @@ public class MainActivity extends ComponentActivity {
     private boolean hintShownThisSession = false; // Whether hint has been shown in this session
     private boolean menuExpanded = false; // Tracks if the icon menu is expanded
     private boolean skyShown = false; // Tracks if the Solar System view UI is shown
+    private int skySliderMinDays; // Start of the date slider in days from today (1 January 1990)
+    private int skySliderMaxDays; // End of the date slider in days from today (31 December 2040)
     private boolean skySliderTouched = false; // Whether the user is dragging the date slider
 
     @Override
@@ -429,10 +430,18 @@ public class MainActivity extends ComponentActivity {
 
     // Set up the Now chip and the slider that sets the simulated date
     private void setupSkyPanel() {
+        // The slider covers 1990 to 2040, as days before and after today
+        double todayJulianDate = SolarSystemData.julianDateFromMillis(System.currentTimeMillis());
+        skySliderMinDays = (int) Math.ceil(SolarSystemData.julianDateFromMillis(SolarSystemData.MIN_MILLIS) - todayJulianDate);
+        skySliderMaxDays = (int) Math.floor(SolarSystemData.julianDateFromMillis(SolarSystemData.MAX_MILLIS) - todayJulianDate);
+        skySlider.setValueFrom(skySliderMinDays);
+        skySlider.setValueTo(skySliderMaxDays);
+
         // Now chip resets the simulated date to the device clock
         findViewById(R.id.chip_now).setOnClickListener(v -> {
             if (renderer != null) {
-                renderer.setJulianDate(SolarSystemData.julianDateFromMillis(System.currentTimeMillis()));
+                renderer.animateToNow();
+                handler.post(dateGlideRunnable);
             }
         });
 
@@ -460,9 +469,9 @@ public class MainActivity extends ComponentActivity {
         ImageButton rewind = findViewById(R.id.btn_time_rewind);
         ImageButton forward = findViewById(R.id.btn_time_forward);
         btnTimePlay = findViewById(R.id.btn_time_play);
-        segmentSpeed1 = findViewById(R.id.seg_speed_1);
         segmentSpeed1000 = findViewById(R.id.seg_speed_1000);
         segmentSpeed10000 = findViewById(R.id.seg_speed_10000);
+        segmentSpeed100000 = findViewById(R.id.seg_speed_100000);
         segmentLive = findViewById(R.id.seg_speed_live);
         tvTime = findViewById(R.id.tv_time);
         tvTimeStatus = findViewById(R.id.tv_time_status);
@@ -478,15 +487,18 @@ public class MainActivity extends ComponentActivity {
         rewind.setOnClickListener(v -> stepTimeRate(-1));
         forward.setOnClickListener(v -> stepTimeRate(1));
         btnTimePlay.setOnClickListener(v -> renderer.setPaused(!renderer.isPaused()));
-        segmentSpeed1.setOnClickListener(v -> setTimeRate(1.0));
         segmentSpeed1000.setOnClickListener(v -> setTimeRate(1000.0));
         segmentSpeed10000.setOnClickListener(v -> setTimeRate(10000.0));
+        segmentSpeed100000.setOnClickListener(v -> setTimeRate(100000.0));
 
-        // Live sets the rate to 1 and the date to now
-        segmentLive.setOnClickListener(v -> {
-            renderer.setJulianDate(SolarSystemData.julianDateFromMillis(System.currentTimeMillis()));
-            setTimeRate(1.0);
-        });
+        segmentLive.setOnClickListener(v -> goLive());
+    }
+
+    // Live sets the rate to 1 and the date to now, it is the 1x step of the rate list
+    private void goLive() {
+        renderer.animateToNow();
+        handler.post(dateGlideRunnable);
+        setTimeRate(1.0);
     }
 
     // Set up the view choice, the scrubber and the replay and play buttons of the eclipse replay
@@ -759,7 +771,11 @@ public class MainActivity extends ComponentActivity {
         }
         // A rate between two steps first moves to the step in the pressed direction
         int step = Math.clamp(nearest + direction, 0, TIME_RATES.length - 1);
-        setTimeRate(TIME_RATES[step]);
+        if (TIME_RATES[step] == 1.0) {
+            goLive();
+        } else {
+            setTimeRate(TIME_RATES[step]);
+        }
     }
 
     // Get a rate as text such as 100×, 10,000× or –100×
@@ -789,9 +805,10 @@ public class MainActivity extends ComponentActivity {
         boolean live = rate == 1.0 && !paused
                 && Math.abs(julianDate - SolarSystemData.julianDateFromMillis(System.currentTimeMillis())) < LIVE_TOLERANCE_DAYS;
         segmentLive.setSelected(live);
-        segmentSpeed1.setSelected(!live && rate == 1.0);
-        segmentSpeed1000.setSelected(rate == 1000.0);
-        segmentSpeed10000.setSelected(rate == 10000.0);
+        // Running backwards highlights the same segment as running forwards at that speed
+        segmentSpeed1000.setSelected(Math.abs(rate) == 1000.0);
+        segmentSpeed10000.setSelected(Math.abs(rate) == 10000.0);
+        segmentSpeed100000.setSelected(Math.abs(rate) == 100000.0);
     }
 
     // Whether a bottom feature panel is open, which takes the place of the panels tied to a view
@@ -1049,7 +1066,7 @@ public class MainActivity extends ComponentActivity {
                 : getString(R.string.days_before_today, -days));
         tvSliderToday.setText(getString(R.string.slider_today, dateFormat.format(new Date())));
         if (!skySliderTouched) {
-            skySlider.setValue(Math.clamp(days, 0, SKY_SLIDER_MAX_DAYS));
+            skySlider.setValue(Math.clamp(days, skySliderMinDays, skySliderMaxDays));
         }
     }
 
@@ -1707,6 +1724,19 @@ public class MainActivity extends ComponentActivity {
                 updateQuizUi();
             }
             handler.postDelayed(this, 100); // Update every 100ms
+        }
+    };
+
+    // Runnable that moves the date slider and the date text every frame while the date glides to the current time
+    private final Runnable dateGlideRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (renderer == null) return;
+            updateSkyUi();
+            updateTimeUi();
+            if (renderer.isDateGliding()) {
+                handler.postDelayed(this, 16);
+            }
         }
     };
 

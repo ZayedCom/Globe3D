@@ -16,8 +16,8 @@
     <string name="days_before_today" tools:ignore="PluralsCandidate">%1$d days before today</string>
     <string name="now">Now</string>
     <string name="slider_today">Today · %1$s</string>
-    <string name="slider_one_year">+1 year</string>
-    <string name="slider_two_years">+2 years</string>
+    <string name="slider_year_start">1990</string>
+    <string name="slider_year_end">2040</string>
 
     <!-- Planet card -->
     <string name="quick_facts">Quick Facts</string>
@@ -49,9 +49,9 @@
     <string name="atmosphere">Atmosphere</string>
 
     <!-- Time controls -->
-    <string name="speed_1x">1×</string>
-    <string name="speed_1000x">1,000×</string>
+        <string name="speed_1000x">1,000×</string>
     <string name="speed_10000x">10,000×</string>
+    <string name="speed_100000x">100,000×</string>
     <string name="speed_live">Live</string>
     <string name="time_status">%1$s · %2$s speed</string>
     <string name="paused">paused</string>

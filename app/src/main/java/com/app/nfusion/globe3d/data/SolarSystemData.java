@@ -28,6 +28,8 @@ public final class SolarSystemData {
     public static final double DAYS_PER_CENTURY = 36525.0; // Days in a Julian century
     public static final double UNIX_EPOCH_JULIAN_DATE = 2440587.5; // Julian date of 1970-01-01 00:00 UTC
     public static final double SECONDS_PER_DAY = 86400.0; // Seconds in a day
+    public static final long MIN_MILLIS = 631_152_000_000L; // Earliest simulated moment: 1 January 1990 00:00 UTC
+    public static final long MAX_MILLIS = 2_240_611_199_000L; // Latest simulated moment: 31 December 2040 23:59:59 UTC
 
     // Static constants - Earth and Moon
     public static final double OBLIQUITY_DEGREES = 23.43928; // Tilt of Earth's axis relative to the ecliptic
@@ -191,8 +193,9 @@ public final class SolarSystemData {
         if (meanAnomaly > Math.PI) meanAnomaly -= 2.0 * Math.PI;
         if (meanAnomaly < -Math.PI) meanAnomaly += 2.0 * Math.PI;
 
-        // Solve Kepler's equation, starting at pi because the orbit is so eccentric
-        double eccentricAnomaly = Math.PI;
+        // Solve Kepler's equation, starting at pi (or -pi before perihelion) on the side of the mean anomaly because the orbit is so eccentric.
+        // Starting on the wrong side makes the first step overshoot and the iteration wander, so the comet jumps around while it is on the way in to perihelion, as it is now
+        double eccentricAnomaly = meanAnomaly < 0.0 ? -Math.PI : Math.PI;
         for (int i = 0; i < 60; i++) {
             double delta = (meanAnomaly - (eccentricAnomaly - COMET_ECCENTRICITY * Math.sin(eccentricAnomaly)))
                     / (1.0 - COMET_ECCENTRICITY * Math.cos(eccentricAnomaly));

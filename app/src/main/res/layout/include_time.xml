@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <merge xmlns:android="http://schemas.android.com/apk/res/android"
-       xmlns:app="http://schemas.android.com/apk/res-auto"
-       xmlns:tools="http://schemas.android.com/tools">
+    xmlns:tools="http://schemas.android.com/tools">
 
 <!-- Time Controls Panel (Bottom, Hidden By Default) -->
 <LinearLayout
@@ -103,7 +102,7 @@
         android:orientation="horizontal">
 
         <TextView
-            android:id="@+id/seg_speed_1"
+            android:id="@+id/seg_speed_live"
             android:layout_width="0dp"
             android:layout_height="48dp"
             android:layout_marginEnd="4dp"
@@ -112,7 +111,7 @@
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
-            android:text="@string/speed_1x"
+            android:text="@string/speed_live"
             android:textColor="@color/tint_on_selected"
             android:textSize="14sp"
             android:textStyle="bold" />
@@ -150,7 +149,7 @@
             android:textStyle="bold" />
 
         <TextView
-            android:id="@+id/seg_speed_live"
+            android:id="@+id/seg_speed_100000"
             android:layout_width="0dp"
             android:layout_height="48dp"
             android:layout_marginStart="4dp"
@@ -159,7 +158,7 @@
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
-            android:text="@string/speed_live"
+            android:text="@string/speed_100000x"
             android:textColor="@color/tint_on_selected"
             android:textSize="14sp"
             android:textStyle="bold" />
