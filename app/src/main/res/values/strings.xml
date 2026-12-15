@@ -218,7 +218,7 @@
     <string name="saturn_average_surface_temperature">-140°C (133 K) at cloud tops</string>
     <string name="saturn_surface_pressure">N/A (gas giant, no solid surface)</string>
     <string name="saturn_color_albedo">0.342 (moderate reflectivity)</string>
-    <string name="saturn_notable_surface_features">Rings (ice and rock particles), hexagonal storm at north pole, cloud bands</string>
+    <string name="saturn_notable_surface_features">Rings (ice and rock particles), hexagonal storm at the North Pole, cloud bands</string>
     <string name="saturn_discovery_date">Prehistoric (visible to naked eye)</string>
     <string name="saturn_discovered_by">Unknown (always known)</string>
     <string name="saturn_missions_visited" tools:ignore="TypographyFractions">Pioneer 11, Voyager 1/2, Cassini-Huygens</string>

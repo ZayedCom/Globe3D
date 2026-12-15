@@ -698,11 +698,11 @@ public class MainActivity extends ComponentActivity {
         eclipseYearUpdating = true;
         eclipseYearSlider.setValue(yearPosition);
         eclipseYearUpdating = false;
-        tvEclipseYear.setText(EclipseData.formatYear(data.utYear));
+        tvEclipseYear.setText(EclipseData.formatYear(this, data.utYear));
         int yearEnd = yearPosition + 1 < eclipseYearStart.size() ? eclipseYearStart.get(yearPosition + 1) : eclipses.size();
         int yearCount = yearEnd - eclipseYearStart.get(yearPosition);
         tvEclipseYearDetail.setText(yearCount > 1
-                ? getString(R.string.eclipse_year_count, yearCount, String.join(", ", names))
+                ? getString(R.string.eclipse_year_count, yearCount, String.join(getString(R.string.list_separator), names))
                 : getString(R.string.eclipse_year_detail, data.observerName));
         renderer.setEclipse(data, false);
         replayEclipse();
@@ -739,7 +739,7 @@ public class MainActivity extends ComponentActivity {
 
         // Local time at the observer
         long localMillis = SolarSystemData.millisFromJulianDate(data.julianDateOfHours(hours)) + data.timeZoneOffsetHours * 3600000L;
-        tvEclipseTime.setText(getString(R.string.eclipse_local_time, utcTimeFormat.format(new Date(localMillis)), data.timeZoneName));
+        tvEclipseTime.setText(getString(R.string.eclipse_local_time, utcTimeFormat.format(new Date(localMillis)), data.timeZoneLabel(this)));
 
         boolean paused = renderer.isPaused();
         btnEclipsePlay.setSelected(!paused);
@@ -751,7 +751,7 @@ public class MainActivity extends ComponentActivity {
     // Get the type and date of the eclipse being replayed as text such as Total solar eclipse · 12 Aug 2026
     private String getEclipseSubtitle() {
         EclipseData data = eclipses.get(eclipseIndex);
-        return getString(R.string.eclipse_type_date, data.type, data.displayDate);
+        return getString(R.string.eclipse_type_date, data.typeName(this), data.displayDate(this));
     }
 
     // Set the rate of the simulation clock and make sure it is running
@@ -781,7 +781,7 @@ public class MainActivity extends ComponentActivity {
     // Get a rate as text such as 100×, 10,000× or –100×
     private String formatRate(double rate) {
         String number = String.format(Locale.getDefault(), "%,.0f", Math.abs(rate));
-        return (rate < 0 ? "–" : "") + number + "×";
+        return getString(rate < 0 ? R.string.time_rate_backward : R.string.time_rate_forward, number);
     }
 
     // Keep the clock, the status text and the selected controls of the time panel in sync with the simulation
@@ -794,7 +794,7 @@ public class MainActivity extends ComponentActivity {
         double rate = renderer.getTimeRate();
         tvTime.setText(utcTimeFormat.format(date));
         String dateText = utcDateFormat.format(date);
-        tvTimeStatus.setText(paused ? dateText + " · " + getString(R.string.paused)
+        tvTimeStatus.setText(paused ? getString(R.string.time_status_paused, dateText, getString(R.string.paused))
                 : getString(R.string.time_status, dateText, formatRate(rate)));
 
         // The play button is white while time runs

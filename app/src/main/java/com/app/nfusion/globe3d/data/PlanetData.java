@@ -4,7 +4,6 @@ import com.app.nfusion.globe3d.R;
 
 import android.content.Context;
 
-import java.util.Locale;
 
 // Data class containing physical, orbital, and exploration information for celestial bodies
 public class PlanetData {
@@ -145,20 +144,17 @@ public class PlanetData {
         PlanetData data = new PlanetData();
         data.name = context.getString(MOON_NAME_RESOURCES[moon]);
         data.mass = facts[0];
-        data.diameter = radiusKm < 100.0 ? String.format(Locale.getDefault(), "%.1f km", radiusKm * 2.0)
-                : String.format(Locale.getDefault(), "%,.0f km", radiusKm * 2.0);
-        data.radius = radiusKm < 100.0 ? String.format(Locale.getDefault(), "%.1f km", radiusKm)
-                : String.format(Locale.getDefault(), "%,.0f km", radiusKm);
+        data.diameter = context.getString(radiusKm < 100.0 ? R.string.moon_size_km_decimal : R.string.moon_size_km_whole, radiusKm * 2.0);
+        data.radius = context.getString(radiusKm < 100.0 ? R.string.moon_size_km_decimal : R.string.moon_size_km_whole, radiusKm);
         data.gravity = facts[1];
         data.density = facts[2];
-        data.rotationPeriod = locked ? String.format(Locale.getDefault(), "%.2f days (tidally locked)", periodDays) : "Unknown";
-        data.orbitalPeriod = String.format(Locale.getDefault(), retrograde ? "%.2f days (around %s, retrograde)" : "%.2f days (around %s)",
-                periodDays, parent);
-        data.axialTilt = locked ? "~0° (tidally locked)" : "Unknown";
-        data.orbitalSpeed = String.format(Locale.getDefault(), "%.2f km/s", 2.0 * Math.PI * distanceKm / (periodDays * 86400.0));
+        data.rotationPeriod = locked ? context.getString(R.string.moon_rotation_locked, periodDays) : context.getString(R.string.moon_unknown);
+        data.orbitalPeriod = context.getString(retrograde ? R.string.moon_orbit_period_retrograde : R.string.moon_orbit_period, periodDays, parent);
+        data.axialTilt = context.getString(locked ? R.string.moon_axial_tilt_locked : R.string.moon_unknown);
+        data.orbitalSpeed = context.getString(R.string.major_moon_orbital_speed, 2.0 * Math.PI * distanceKm / (periodDays * 86400.0));
         data.orbitalEccentricity = facts[3];
         data.numberOfMoons = "0";
-        data.rings = "No";
+        data.rings = context.getString(R.string.moon_rings);
         data.atmosphericComposition = facts[4];
         data.averageSurfaceTemperature = facts[5];
         data.surfacePressure = facts[6];

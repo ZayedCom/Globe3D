@@ -2,6 +2,8 @@ package com.app.nfusion.globe3d.data;
 
 import android.content.Context;
 
+import com.app.nfusion.globe3d.R;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -38,15 +40,15 @@ public class EclipseData {
 
     // Public instance variables
     public final String id; // Identifier such as 2026-08-12
-    public final String type; // Type such as Total solar eclipse
+    public final boolean hybrid; // Whether the eclipse is a hybrid one, otherwise it is a total one
     public final String observerName; // Country where the eclipse is total the longest, shown in the UI
     public final String observerPlace; // Place of the ground observer
     public final double observerLatitude; // Latitude of the ground observer in degrees
     public final double observerLongitude; // Longitude of the ground observer in degrees (east positive)
     public final int timeZoneOffsetHours; // Offset of the local time of the observer from UTC
-    public final String timeZoneName; // Name of the local time zone of the observer
+    private final String timeZoneName; // Name of the local time zone of the observer from the bundled data, or null to show the offset from UTC
     public final int utYear; // Astronomical year of the greatest eclipse in UT (year 0 is 1 BC)
-    public final String displayDate; // Date of the greatest eclipse in UT for the UI, such as 12 Aug 2026 or 12 Aug 2000 BC
+    private final double[] dateParts; // Astronomical year, month and day of the greatest eclipse in UT, shown with displayDate
 
     // Private instance variables
     private final double referenceHours; // Reference time t0 of the polynomials in hours (TD) on the day of the catalog date
@@ -70,7 +72,7 @@ public class EclipseData {
     // Create an eclipse with exact Besselian elements, the catalog entry supplies the type and the country
     private EclipseData(JSONObject exact, JSONObject catalog) throws JSONException {
         id = exact.getString("id");
-        type = typeName(catalog.getString("t"));
+        hybrid = "H".equals(catalog.getString("t"));
         referenceHours = exact.getDouble("t0");
         deltaTSeconds = exact.getDouble("deltaT");
         x = readArray(exact.getJSONArray("x"));
@@ -91,7 +93,7 @@ public class EclipseData {
         julianDayAtMidnight = julianDate(catalog.getInt("y"), catalog.getInt("m"), catalog.getInt("d"));
         double[] ut = utDate(julianDayAtMidnight + (referenceHours - deltaTSeconds / 3600.0) / 24.0);
         utYear = (int) ut[0];
-        displayDate = formatDate(ut);
+        dateParts = ut;
     }
 
     // Create an eclipse from a catalog entry, with elements built so the shadow axis passes through its point of greatest eclipse
@@ -100,7 +102,7 @@ public class EclipseData {
         int month = catalog.getInt("m");
         int day = catalog.getInt("d");
         id = year + "-" + month + "-" + day;
-        type = typeName(catalog.getString("t"));
+        hybrid = "H".equals(catalog.getString("t"));
         referenceHours = catalog.getDouble("td");
         deltaTSeconds = catalog.getDouble("dt");
         julianDayAtMidnight = julianDate(year, month, day);
@@ -158,15 +160,26 @@ public class EclipseData {
         observerLatitude = catalog.getDouble("sl");
         observerLongitude = catalog.getDouble("so");
         timeZoneOffsetHours = (int) Math.round(observerLongitude / 15.0);
-        timeZoneName = "UTC" + (timeZoneOffsetHours >= 0 ? "+" : "") + timeZoneOffsetHours;
+        timeZoneName = null;
         double[] ut = utDate(greatest - deltaTSeconds / 86400.0);
         utYear = (int) ut[0];
-        displayDate = formatDate(ut);
+        dateParts = ut;
     }
 
-    // Get the readable type of catalog type letter
-    private static String typeName(String letter) {
-        return "H".equals(letter) ? "Hybrid solar eclipse" : "Total solar eclipse";
+    // Get the name of the local time zone of the observer, such as CEST or UTC+3
+    public String timeZoneLabel(Context context) {
+        return timeZoneName != null ? timeZoneName : context.getString(R.string.utc_offset, timeZoneOffsetHours);
+    }
+
+    // Get the type of the eclipse as text in the language of the device
+    public String typeName(Context context) {
+        return context.getString(hybrid ? R.string.eclipse_type_hybrid : R.string.eclipse_type_total);
+    }
+
+    // Get the date of the greatest eclipse for the UI, such as 12 Aug 2026 or 12 Aug 2000 BC
+    public String displayDate(Context context) {
+        String[] months = new DateFormatSymbols(Locale.getDefault()).getShortMonths();
+        return context.getString(R.string.eclipse_date, (int) dateParts[2], months[(int) dateParts[1] - 1], formatYear(context, (int) dateParts[0]));
     }
 
     // Read a JSON array of numbers
@@ -201,17 +214,9 @@ public class EclipseData {
         return new double[]{astronomical, calendar.get(Calendar.MONTH) + 1, calendar.get(Calendar.DAY_OF_MONTH)};
     }
 
-    // Format a date as 12 Aug 2026, or 12 Aug 2000 BC for years before year 1
-    private static String formatDate(double[] date) {
-        String[] months = new DateFormatSymbols(Locale.getDefault()).getShortMonths();
-        int year = (int) date[0];
-        String yearText = year >= 1 ? String.valueOf(year) : (1 - year) + " BC";
-        return (int) date[2] + " " + months[(int) date[1] - 1] + " " + yearText;
-    }
-
     // Format an astronomical year for the UI, such as 2026 or 2000 BC
-    public static String formatYear(int year) {
-        return year >= 1 ? String.valueOf(year) : (1 - year) + " BC";
+    public static String formatYear(Context context, int year) {
+        return year >= 1 ? String.valueOf(year) : context.getString(R.string.year_bc, 1 - year);
     }
 
     // Load every bundled eclipse, the four with exact elements first replaced in place, in date order
