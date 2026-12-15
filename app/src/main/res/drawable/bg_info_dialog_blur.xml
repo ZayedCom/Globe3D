@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- bg_dialog over the blurred scene, same fill as bg_panel_blur and bg_button_blur -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#33000000" />
+    <corners android:radius="20dp" />
+    <stroke
+        android:width="2dp"
+        android:color="#80FFFFFF" />
+</shape>

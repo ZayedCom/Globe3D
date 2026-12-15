@@ -2,6 +2,7 @@ package com.app.nfusion.globe3d.ui.activity;
 
 import com.app.nfusion.globe3d.R;
 import com.app.nfusion.globe3d.data.EclipseData;
+import com.app.nfusion.globe3d.data.LayerPrefs;
 import com.app.nfusion.globe3d.data.PlanetData;
 import com.app.nfusion.globe3d.data.SolarSystemData;
 import com.app.nfusion.globe3d.render.Renderer;
@@ -112,19 +113,19 @@ public class MainActivity extends ComponentActivity {
     private static final int QUIZ_LENGTH = 10; // Questions in one round of the quiz
     private static final int QUIZ_POINTS = 10; // Points for a correct answer
     private static final String KEY_QUIZ_BEST = "quizBest"; // Key for the best quiz score
-    private static final String KEY_LAYER_ORBITS = "layerOrbits"; // Key for the orbits layer
-    private static final String KEY_LAYER_BELT = "layerBelt"; // Key for the asteroid belt layer
-    private static final String KEY_LAYER_COMETS = "layerComets"; // Key for the comets layer
-    private static final String KEY_LAYER_MOONS = "layerMoons"; // Key for the moons layer
-    private static final String KEY_LAYER_LABELS = "layerLabels"; // Key for the labels layer
-    private static final String KEY_LAYER_ATMOSPHERE = "layerAtmosphere"; // Key for Earth's atmosphere glow layer
-    private static final String KEY_LAYER_CLOUDS = "layerClouds"; // Key for Earth's clouds layer
-    private static final String KEY_LAYER_CITY_LIGHTS = "layerCityLights"; // Key for Earth's city lights layer
-    private static final String KEY_VENUS_CLOUDS = "venusClouds"; // Key for showing Venus's cloud layer instead of its surface
+    private static final int INFO_PANEL_RADIUS_DP = 20; // Corner radius of the info style panels (bg_info_dialog)
+    private static final int PANEL_RADIUS_DP = 8; // Corner radius of the other panels (bg_panel)
+    private static final float[] NO_PANEL_RECTS = new float[0]; // Nothing to blur behind
 
     // Final instance variables
     private final Handler handler = new Handler(Looper.getMainLooper()); // Updates UI on main thread
     private final Map<ImageView, Drawable> originalImageDrawables = new HashMap<>(); // Store original ImageView drawables
+
+    // Private instance variables - Blur
+    private boolean blurPreference = true; // Whether the Blur layer is switched on
+    private boolean windowBlurSupported = false; // Whether the device and its current power state allow blurring behind the panels
+    private boolean panelRectsPublished = false; // Whether the renderer has panels to blur behind
+    private Consumer<Boolean> crossWindowBlurListener; // Follows the system blur support (Android 12 and later)
 
     // Private instance variables - UI components
     private View loadingScreen; // Loading screen overlay
@@ -274,6 +275,7 @@ public class MainActivity extends ComponentActivity {
             renderer = (Renderer) glSurfaceView.getRenderer();
             if (renderer != null) {
                 applyLayerPreferences();
+                setupPanelBlur();
                 renderer.setEclipseSwipeListener(this::cycleEclipse);
                 renderer.setLoadingCallback(() -> {
                     // Hide loading screen with fade animation
@@ -890,15 +892,148 @@ public class MainActivity extends ComponentActivity {
     // Apply the saved layer toggles to the renderer
     private void applyLayerPreferences() {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        renderer.setLayerOrbits(prefs.getBoolean(KEY_LAYER_ORBITS, true));
-        renderer.setLayerBelt(prefs.getBoolean(KEY_LAYER_BELT, true));
-        renderer.setLayerComets(prefs.getBoolean(KEY_LAYER_COMETS, true));
-        renderer.setLayerMoons(prefs.getBoolean(KEY_LAYER_MOONS, true));
-        renderer.setLayerLabels(prefs.getBoolean(KEY_LAYER_LABELS, true));
-        renderer.setLayerAtmosphere(prefs.getBoolean(KEY_LAYER_ATMOSPHERE, true));
-        renderer.setLayerClouds(prefs.getBoolean(KEY_LAYER_CLOUDS, true));
-        renderer.setLayerCityLights(prefs.getBoolean(KEY_LAYER_CITY_LIGHTS, true));
-        renderer.setVenusCloudsVisible(prefs.getBoolean(KEY_VENUS_CLOUDS, true));
+        renderer.setLayerOrbits(LayerPrefs.get(prefs, LayerPrefs.ORBITS));
+        renderer.setLayerBelt(LayerPrefs.get(prefs, LayerPrefs.BELT));
+        renderer.setLayerComets(LayerPrefs.get(prefs, LayerPrefs.COMETS));
+        renderer.setLayerMoons(LayerPrefs.get(prefs, LayerPrefs.MOONS));
+        renderer.setLayerLabels(LayerPrefs.get(prefs, LayerPrefs.LABELS));
+        renderer.setLayerAtmosphere(LayerPrefs.get(prefs, LayerPrefs.ATMOSPHERE));
+        renderer.setLayerClouds(LayerPrefs.get(prefs, LayerPrefs.CLOUDS));
+        renderer.setLayerCityLights(LayerPrefs.get(prefs, LayerPrefs.CITY_LIGHTS));
+        renderer.setVenusCloudsVisible(LayerPrefs.get(prefs, LayerPrefs.VENUS_CLOUDS));
+        applyBlurPreference(LayerPrefs.get(prefs, LayerPrefs.BLUR));
+    }
+
+    // Switch the blur of the zoom, the motion, the info card and the panels on or off
+    private void applyBlurPreference(boolean enabled) {
+        blurPreference = enabled;
+        renderer.setBlurEnabled(enabled);
+        updatePanelBackgrounds();
+    }
+
+    // Whether the panels blur the scene behind them, otherwise they keep their usual look
+    private boolean isPanelBlurActive() {
+        return blurPreference && windowBlurSupported;
+    }
+
+    // Every bottom panel that is drawn over the 3D view
+    private FadePanel[] getBlurPanels() {
+        return new FadePanel[]{layersPanel, skyPanel, planetCard, moonsPanel, timePanel, quizPanel, eclipsePanel,
+                eclipseTimeline};
+    }
+
+    // Follow the system blur support and hand the open panels to the renderer on every frame
+    private void setupPanelBlur() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            windowBlurSupported = getWindowManager().isCrossWindowBlurEnabled();
+            crossWindowBlurListener = supported -> {
+                windowBlurSupported = supported;
+                updatePanelBackgrounds();
+            };
+            getWindowManager().addCrossWindowBlurEnabledListener(getMainExecutor(), crossWindowBlurListener);
+        }
+        updatePanelBackgrounds();
+        findViewById(R.id.root_layout).getViewTreeObserver().addOnPreDrawListener(() -> {
+            publishPanelRects();
+            return true;
+        });
+    }
+
+    // Give the panels their see-through look while the blur is on, otherwise the usual one
+    private void updatePanelBackgrounds() {
+        boolean blur = isPanelBlurActive();
+        for (FadePanel panel : getBlurPanels()) {
+            if (panel == null) continue;
+            boolean infoStyle = panel == planetCard || panel == layersPanel || panel == quizPanel;
+            panel.setBackgroundResource(infoStyle
+                    ? (blur ? R.drawable.bg_info_dialog_blur : R.drawable.bg_dialog)
+                    : (blur ? R.drawable.bg_panel_blur : R.drawable.bg_panel));
+        }
+        for (View button : getBlurButtons()) {
+            if (button == btnInfo) {
+                button.setBackgroundResource(blur ? R.drawable.bg_button_blur : R.drawable.bg_button);
+            } else if (button == performanceBox) {
+                button.setBackgroundResource(blur ? R.drawable.bg_button_blur : R.drawable.bg_performance_box);
+            } else {
+                button.setBackgroundResource(blur ? R.drawable.bg_button_state_blur : R.drawable.bg_button_state);
+            }
+        }
+    }
+
+    // The info button, the menu button, the menu items and the performance box
+    private List<View> getBlurButtons() {
+        List<View> buttons = new ArrayList<>();
+        if (btnInfo != null) buttons.add(btnInfo);
+        if (btnMenu != null) buttons.add(btnMenu);
+        if (performanceBox != null) buttons.add(performanceBox);
+        buttons.addAll(menuItems);
+        return buttons;
+    }
+
+    // Opacity of a view including every parent that fades
+    private static float effectiveAlpha(View view) {
+        float alpha = view.getAlpha();
+        for (android.view.ViewParent parent = view.getParent(); parent instanceof View parentView; parent = parentView.getParent()) {
+            alpha *= parentView.getAlpha();
+        }
+        return alpha;
+    }
+
+    // Tell the renderer where the open panels are so it blurs the scene behind them
+    private void publishPanelRects() {
+        if (renderer == null) return;
+        if (!isPanelBlurActive()) {
+            if (panelRectsPublished) {
+                renderer.setPanelRects(NO_PANEL_RECTS);
+                panelRectsPublished = false;
+            }
+            return;
+        }
+        FadePanel[] panels = getBlurPanels();
+        List<View> buttons = getBlurButtons();
+        float density = getResources().getDisplayMetrics().density;
+        float[] rects = new float[(panels.length + buttons.size()) * 6];
+        int count = 0;
+        int[] origin = new int[2];
+        int[] position = new int[2];
+        glSurfaceView.getLocationInWindow(origin);
+        for (FadePanel panel : panels) {
+            // A panel that was just shown keeps its old bounds until it is laid out, and one that fades out still counts
+            if (panel == null || !panel.isOnScreen() || !panel.hasSettledLayout() || panel.getAlpha() <= 0.0f
+                    || panel.getWidth() == 0 || panel.getHeight() == 0) {
+                continue;
+            }
+            panel.getLocationInWindow(position);
+            float left = position[0] - origin[0];
+            float top = position[1] - origin[1];
+            boolean infoStyle = panel == planetCard || panel == layersPanel || panel == quizPanel;
+            int base = count * 6;
+            rects[base] = left;
+            rects[base + 1] = top;
+            rects[base + 2] = left + panel.getWidth();
+            rects[base + 3] = top + panel.getHeight();
+            rects[base + 4] = (infoStyle ? INFO_PANEL_RADIUS_DP : PANEL_RADIUS_DP) * density;
+            rects[base + 5] = panel.getAlpha();
+            count++;
+        }
+        for (View button : buttons) {
+            float alpha = effectiveAlpha(button);
+            if (!button.isShown() || alpha <= 0.0f || button.getWidth() == 0 || button.getHeight() == 0) continue;
+            button.getLocationInWindow(position);
+            float left = position[0] - origin[0];
+            float top = position[1] - origin[1];
+            int base = count * 6;
+            rects[base] = left;
+            rects[base + 1] = top;
+            rects[base + 2] = left + button.getWidth();
+            rects[base + 3] = top + button.getHeight();
+            rects[base + 4] = PANEL_RADIUS_DP * density;
+            rects[base + 5] = Math.min(1.0f, alpha);
+            count++;
+        }
+        if (count == 0 && !panelRectsPublished) return;
+        renderer.setPanelRects(count == 0 ? NO_PANEL_RECTS : Arrays.copyOf(rects, count * 6));
+        panelRectsPublished = count > 0;
     }
 
     // Rebuild the layers panel for the focused body: Earth, Venus and everything else have different toggles
@@ -908,18 +1043,21 @@ public class MainActivity extends ComponentActivity {
         int target = renderer.getCameraTarget();
         layersTarget = target;
         if (target == SolarSystemData.EARTH) {
-            addLayerSwitch(list, R.string.layer_atmosphere_glow, KEY_LAYER_ATMOSPHERE, renderer::setLayerAtmosphere);
-            addLayerSwitch(list, R.string.layer_clouds, KEY_LAYER_CLOUDS, renderer::setLayerClouds);
-            addLayerSwitch(list, R.string.layer_city_lights, KEY_LAYER_CITY_LIGHTS, renderer::setLayerCityLights);
+            addLayerSwitch(list, R.string.layer_atmosphere_glow, LayerPrefs.ATMOSPHERE, renderer::setLayerAtmosphere);
+            addLayerSwitch(list, R.string.layer_clouds, LayerPrefs.CLOUDS, renderer::setLayerClouds);
+            addLayerSwitch(list, R.string.layer_city_lights, LayerPrefs.CITY_LIGHTS, renderer::setLayerCityLights);
         } else if (target == SolarSystemData.VENUS) {
             addVenusLayers(list);
         } else {
-            addLayerSwitch(list, R.string.layer_orbits, KEY_LAYER_ORBITS, renderer::setLayerOrbits);
-            addLayerSwitch(list, R.string.layer_asteroid_belt, KEY_LAYER_BELT, renderer::setLayerBelt);
-            addLayerSwitch(list, R.string.layer_comets, KEY_LAYER_COMETS, renderer::setLayerComets);
-            addLayerSwitch(list, R.string.layer_moons, KEY_LAYER_MOONS, renderer::setLayerMoons);
-            addLayerSwitch(list, R.string.layer_labels, KEY_LAYER_LABELS, renderer::setLayerLabels);
+            addLayerSwitch(list, R.string.layer_orbits, LayerPrefs.ORBITS, renderer::setLayerOrbits);
+            addLayerSwitch(list, R.string.layer_asteroid_belt, LayerPrefs.BELT, renderer::setLayerBelt);
+            addLayerSwitch(list, R.string.layer_comets, LayerPrefs.COMETS, renderer::setLayerComets);
+            addLayerSwitch(list, R.string.layer_moons, LayerPrefs.MOONS, renderer::setLayerMoons);
+            addLayerSwitch(list, R.string.layer_labels, LayerPrefs.LABELS, renderer::setLayerLabels);
         }
+
+        // Blur turns off the zoom, the motion, the info card and the panel blur, it is there on every device
+        addLayerSwitch(list, R.string.layer_blur, LayerPrefs.BLUR, this::applyBlurPreference);
 
         // The performance info is toggled here too, it is not saved
         MaterialSwitch performance = createSwitch(R.string.layer_performance);
@@ -944,13 +1082,13 @@ public class MainActivity extends ComponentActivity {
         return toggle;
     }
 
-    // Add a saved layer toggle that applies its value to the renderer
-    private void addLayerSwitch(LinearLayout parent, int labelResource, String key, Consumer<Boolean> apply) {
+    // Add a saved layer toggle (its position in the saved list is the layer) that applies its value to the renderer
+    private void addLayerSwitch(LinearLayout parent, int labelResource, int layer, Consumer<Boolean> apply) {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         MaterialSwitch toggle = createSwitch(labelResource);
-        toggle.setChecked(prefs.getBoolean(key, true));
+        toggle.setChecked(LayerPrefs.get(prefs, layer));
         toggle.setOnCheckedChangeListener((button, checked) -> {
-            prefs.edit().putBoolean(key, checked).apply();
+            LayerPrefs.set(prefs, layer, checked);
             apply.accept(checked);
         });
         parent.addView(toggle);
@@ -965,7 +1103,7 @@ public class MainActivity extends ComponentActivity {
         segments.setOrientation(LinearLayout.HORIZONTAL);
         TextView surface = createSegment(R.string.surface);
         TextView atmosphere = createSegment(R.string.atmosphere);
-        boolean clouds = prefs.getBoolean(KEY_VENUS_CLOUDS, true);
+        boolean clouds = LayerPrefs.get(prefs, LayerPrefs.VENUS_CLOUDS);
         surface.setSelected(!clouds);
         atmosphere.setSelected(clouds);
         ((LinearLayout.LayoutParams) surface.getLayoutParams()).setMarginEnd((int) (4 * density));
@@ -974,7 +1112,7 @@ public class MainActivity extends ComponentActivity {
             boolean showClouds = v == atmosphere;
             surface.setSelected(!showClouds);
             atmosphere.setSelected(showClouds);
-            prefs.edit().putBoolean(KEY_VENUS_CLOUDS, showClouds).apply();
+            LayerPrefs.set(prefs, LayerPrefs.VENUS_CLOUDS, showClouds);
             renderer.setVenusCloudsVisible(showClouds);
         };
         surface.setOnClickListener(choose);
@@ -1092,9 +1230,9 @@ public class MainActivity extends ComponentActivity {
             subtitle = count == 1 ? getString(R.string.major_moon_one) : getString(R.string.major_moons, count);
         } else if (layersPanel.getVisibility() == View.VISIBLE) {
             SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-            if (target == SolarSystemData.EARTH && prefs.getBoolean(KEY_LAYER_ATMOSPHERE, true)) {
+            if (target == SolarSystemData.EARTH && LayerPrefs.get(prefs, LayerPrefs.ATMOSPHERE)) {
                 subtitle = getString(R.string.atmosphere_glow_on);
-            } else if (target == SolarSystemData.VENUS && prefs.getBoolean(KEY_VENUS_CLOUDS, true)) {
+            } else if (target == SolarSystemData.VENUS && LayerPrefs.get(prefs, LayerPrefs.VENUS_CLOUDS)) {
                 subtitle = getString(R.string.cloud_layer_on);
             }
         }
@@ -2821,6 +2959,9 @@ public class MainActivity extends ComponentActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (crossWindowBlurListener != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            getWindowManager().removeCrossWindowBlurEnabledListener(crossWindowBlurListener);
+        }
         handler.removeCallbacks(updatePlanetNameRunnable);
         handler.removeCallbacks(updatePerformanceInfoRunnable);
     }

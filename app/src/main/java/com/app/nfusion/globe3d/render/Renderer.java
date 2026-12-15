@@ -130,6 +130,7 @@ public class Renderer implements GLSurfaceView.Renderer {
     private volatile boolean layerClouds = true; // Whether Earth's clouds are drawn
     private volatile boolean layerCityLights = true; // Whether Earth's city lights are drawn
     private volatile boolean venusCloudsVisible = true; // Whether Venus shows its cloud layer (false shows the surface)
+    private volatile boolean blurEnabled = true; // Whether the zoom, motion, info card and panel blurs are drawn
 
     // Private instance variables - Simulation clock
     private double julianDate = SolarSystemData.julianDateFromMillis(System.currentTimeMillis()); // Simulated date as a Julian date (guarded by this)
@@ -454,6 +455,16 @@ public class Renderer implements GLSurfaceView.Renderer {
         layerMoons = visible;
     }
 
+    // Set whether any blur is drawn: the camera blur when zooming in, the motion blur between bodies, the blur behind the info card and behind the panels
+    public void setBlurEnabled(boolean enabled) {
+        blurEnabled = enabled;
+    }
+
+    // Set the panels to blur the scene behind, six numbers each: left, top, right, bottom, corner radius and opacity (pixels from the top left of the surface)
+    public void setPanelRects(float[] rects) {
+        panelRects = rects;
+    }
+
     // Set whether names are drawn next to the markers
     public void setLayerLabels(boolean visible) {
         layerLabels = visible;
@@ -600,6 +611,10 @@ public class Renderer implements GLSurfaceView.Renderer {
     private int blurDepthBuffer; // Depth attachment of the offscreen framebuffer
     private FloatBuffer blurQuadBuffer; // Fullscreen quad vertices
 
+    // Private instance variables - Blur of the scene behind the panels and buttons
+    private final PanelBlur panelBlur = new PanelBlur(); // Blurs the finished frame inside the panels
+    private volatile float[] panelRects = new float[0]; // Rectangles to blur behind (see setPanelRects)
+
     // Private instance variables - Orbit rendering
     private int orbitProgram; // Shader program for drawing orbit paths
     private int orbitPositionHandler; // Shader attribute location for orbit vertex positions
@@ -628,9 +643,17 @@ public class Renderer implements GLSurfaceView.Renderer {
         cameraAzimuth = normalizeAzimuth((float) (Math.atan2(-earthPosition[0], -earthPosition[2]) - Math.PI / 2.0));
     }
 
-    // Render a single frame: advance the simulation, handle transitions, and draw all objects
+    // Render a single frame, then blur the scene behind the open panels on top of whatever the frame ended with
     @Override
     public void onDrawFrame(GL10 gl) {
+        drawScene();
+        if (blurEnabled) {
+            panelBlur.draw(panelRects);
+        }
+    }
+
+    // Advance the simulation, handle transitions, and draw all objects
+    private void drawScene() {
         // Measure the real time since the previous frame so animation speed does not depend on the frame rate
         drawnFrames++;
         moonTextureLoadedThisFrame = false;
@@ -665,11 +688,13 @@ public class Renderer implements GLSurfaceView.Renderer {
         }
 
         // The scene behind a focused planet is rendered offscreen and blurred, then the planet is drawn sharp on top
-        boolean gaussian = Math.max(focusBlurAmount, zoomBlurAmount) > 0.02f && blurFramebuffer != 0 && eclipse == null
+        // With the blur switched off the planet is drawn as usual, only the names stay hidden around it
+        boolean focusActive = Math.max(focusBlurAmount, zoomBlurAmount) > 0.02f && eclipse == null
                 && cameraTarget != SolarSystemData.SOLAR_SYSTEM;
+        boolean gaussian = focusActive && blurEnabled && blurFramebuffer != 0;
 
         // During a transition, render the whole scene offscreen so the blur can be applied to the full frame
-        boolean applyBlur = !gaussian && isTransitioning && motionBlurIntensity > 0.01f && blurFramebuffer != 0;
+        boolean applyBlur = !gaussian && blurEnabled && isTransitioning && motionBlurIntensity > 0.01f && blurFramebuffer != 0;
         GLES32.glBindFramebuffer(GLES32.GL_FRAMEBUFFER, applyBlur || gaussian ? blurFramebuffer : 0);
         GLES32.glClear(GLES32.GL_COLOR_BUFFER_BIT | GLES32.GL_DEPTH_BUFFER_BIT);
 
@@ -735,7 +760,11 @@ public class Renderer implements GLSurfaceView.Renderer {
             }
             return;
         }
-        updateMarkers();
+        if (focusActive) {
+            clearMarkers();
+        } else {
+            updateMarkers();
+        }
 
         if (applyBlur) {
             drawBlurPass();
@@ -1036,6 +1065,7 @@ public class Renderer implements GLSurfaceView.Renderer {
     public void onSurfaceChanged(GL10 gl, int width, int height) {
         GLES32.glViewport(0, 0, width, height);
         createBlurFramebuffer(width, height);
+        panelBlur.resize(width, height);
         surfaceWidth = width;
         surfaceHeight = height;
     }
@@ -1841,6 +1871,8 @@ public class Renderer implements GLSurfaceView.Renderer {
         blurQuadBuffer = bb.asFloatBuffer();
         blurQuadBuffer.put(quad);
         blurQuadBuffer.position(0);
+
+        panelBlur.init();
     }
 
     // (Re)create the offscreen framebuffer the scene is rendered into while blurring

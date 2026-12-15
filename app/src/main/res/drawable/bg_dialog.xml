@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Larger dialogs (planet card, layers, quiz): same fill as bg_panel and bg_button, rounder corners -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#80000000" />
+    <corners android:radius="20dp" />
+    <stroke
+        android:width="2dp"
+        android:color="#80FFFFFF" />
+</shape>

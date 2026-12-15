@@ -111,6 +111,8 @@ public class ArRenderer implements GLSurfaceView.Renderer {
     private volatile float touchX; // X position of the pending tap or drag in pixels
     private volatile float touchY; // Y position of the pending tap or drag in pixels
     private volatile boolean showOrbits = true; // Whether the orbit rings are drawn
+    private final PanelBlur panelBlur = new PanelBlur(); // Blurs the camera image behind the panels and buttons
+    private volatile float[] panelRects = new float[0]; // Rectangles to blur behind (see setPanelRects)
     private volatile boolean showLabels = false; // Whether the planet names are drawn
     private volatile boolean realSpeed = false; // Whether the planets move in real time instead of one year in a few seconds
     private long realSpeedStartNanos = System.nanoTime(); // Moment the current speed mode started
@@ -190,6 +192,11 @@ public class ArRenderer implements GLSurfaceView.Renderer {
         showOrbits = visible;
     }
 
+    // Set the panels and buttons to blur behind, six numbers each: left, top, right, bottom, corner radius and opacity (pixels)
+    public void setPanelRects(float[] rects) {
+        panelRects = rects;
+    }
+
     // Set whether the planet names are drawn
     public void setShowLabels(boolean visible) {
         showLabels = visible;
@@ -226,6 +233,7 @@ public class ArRenderer implements GLSurfaceView.Renderer {
     @Override
     public void onSurfaceCreated(GL10 gl, EGLConfig config) {
         GLES32.glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
+        panelBlur.init();
         GLES32.glEnable(GLES32.GL_BLEND);
         GLES32.glBlendFunc(GLES32.GL_SRC_ALPHA, GLES32.GL_ONE_MINUS_SRC_ALPHA);
 
@@ -320,6 +328,7 @@ public class ArRenderer implements GLSurfaceView.Renderer {
     @Override
     public void onSurfaceChanged(GL10 gl, int width, int height) {
         GLES32.glViewport(0, 0, width, height);
+        panelBlur.resize(width, height);
         viewportWidth = width;
         viewportHeight = height;
         viewportChanged = true;
@@ -331,9 +340,15 @@ public class ArRenderer implements GLSurfaceView.Renderer {
         viewportChanged = true;
     }
 
-    // Draw one frame: the camera image, then the surface dots and reticle or the placed solar system
+    // Draw one frame, then blur the camera image and the scene behind the panels and buttons
     @Override
     public void onDrawFrame(GL10 gl) {
+        drawScene();
+        panelBlur.draw(panelRects);
+    }
+
+    // Draw the camera image, then the surface dots and reticle or the placed solar system
+    private void drawScene() {
         GLES32.glClear(GLES32.GL_COLOR_BUFFER_BIT | GLES32.GL_DEPTH_BUFFER_BIT);
         Session currentSession;
         synchronized (this) {

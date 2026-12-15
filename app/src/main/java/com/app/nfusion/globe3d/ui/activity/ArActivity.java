@@ -1,6 +1,7 @@
 package com.app.nfusion.globe3d.ui.activity;
 
 import com.app.nfusion.globe3d.R;
+import com.app.nfusion.globe3d.data.LayerPrefs;
 import com.app.nfusion.globe3d.render.ArRenderer;
 import com.app.nfusion.globe3d.ui.view.ArLabelView;
 
@@ -21,6 +22,9 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import java.util.Arrays;
+import java.util.function.Consumer;
 
 import androidx.activity.ComponentActivity;
 import androidx.activity.result.ActivityResultLauncher;
@@ -52,6 +56,11 @@ public class ArActivity extends ComponentActivity {
     private float lastTouchY; // Y position of the last touch in a drag
     private boolean dragging = false; // Whether a single finger is dragging the solar system
     private int placementState = ArRenderer.STATE_SCANNING; // Last placement state shown in the UI
+    private static final String PREFS_NAME = "data"; // SharedPreferences name, the same as the main screen
+    private boolean blurPreference = true; // Whether the Blur layer is switched on
+    private boolean windowBlurSupported = false; // Whether the device and its current power state allow blurring
+    private boolean panelRectsPublished = false; // Whether the renderer has rectangles to blur behind
+    private Consumer<Boolean> crossWindowBlurListener; // Follows the system blur support (Android 12 and later)
 
     // Private instance variables - UI components
     private TextView tvStatus; // Instruction shown until the solar system is placed
@@ -133,6 +142,73 @@ public class ArActivity extends ComponentActivity {
             renderer.setRealSpeed(chipRealSpeed.isSelected());
         });
         tvStatus.setText(R.string.ar_find_surface);
+        setupPanelBlur();
+    }
+
+    // Follow the Blur layer and the system blur support, and hand the panel and the buttons to the renderer on every frame
+    private void setupPanelBlur() {
+        blurPreference = LayerPrefs.get(getSharedPreferences(PREFS_NAME, MODE_PRIVATE), LayerPrefs.BLUR);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            windowBlurSupported = getWindowManager().isCrossWindowBlurEnabled();
+            crossWindowBlurListener = supported -> {
+                windowBlurSupported = supported;
+                updateBlurBackgrounds();
+            };
+            getWindowManager().addCrossWindowBlurEnabledListener(getMainExecutor(), crossWindowBlurListener);
+        }
+        updateBlurBackgrounds();
+        findViewById(R.id.ar_root_layout).getViewTreeObserver().addOnPreDrawListener(() -> {
+            publishPanelRects();
+            return true;
+        });
+    }
+
+    // Whether the panel and the buttons blur what is behind them
+    private boolean isBlurActive() {
+        return blurPreference && windowBlurSupported;
+    }
+
+    // Give the panel and the buttons their see-through look while the blur is on, otherwise the usual one
+    private void updateBlurBackgrounds() {
+        boolean blur = isBlurActive();
+        panel.setBackgroundResource(blur ? R.drawable.bg_panel_blur : R.drawable.bg_panel);
+        findViewById(R.id.btn_ar_close).setBackgroundResource(blur ? R.drawable.bg_button_blur : R.drawable.bg_button);
+        findViewById(R.id.btn_ar_reset).setBackgroundResource(blur ? R.drawable.bg_button_blur : R.drawable.bg_button);
+    }
+
+    // Tell the renderer where the panel and the buttons are so it blurs the camera image behind them
+    private void publishPanelRects() {
+        if (!isBlurActive()) {
+            if (panelRectsPublished) {
+                renderer.setPanelRects(new float[0]);
+                panelRectsPublished = false;
+            }
+            return;
+        }
+        View[] views = {panel, findViewById(R.id.btn_ar_close), findViewById(R.id.btn_ar_reset)};
+        float radius = 8 * getResources().getDisplayMetrics().density;
+        float[] rects = new float[views.length * 6];
+        int count = 0;
+        int[] origin = new int[2];
+        int[] position = new int[2];
+        surfaceView.getLocationInWindow(origin);
+        for (View view : views) {
+            if (!view.isShown() || view.getWidth() == 0 || view.getHeight() == 0 || view.getAlpha() <= 0.0f) continue;
+            view.getLocationInWindow(position);
+            float left = position[0] - origin[0];
+            float top = position[1] - origin[1];
+            int base = count * 6;
+            rects[base] = left;
+            rects[base + 1] = top;
+            rects[base + 2] = left + view.getWidth();
+            rects[base + 3] = top + view.getHeight();
+            rects[base + 4] = radius;
+            rects[base + 5] = view.getAlpha();
+            count++;
+        }
+        if (count == 0 && !panelRectsPublished) return;
+        renderer.setPanelRects(Arrays.copyOf(rects, count * 6));
+        panelRectsPublished = count > 0;
     }
 
     // Turn raw touches into a tap, a drag or a pinch for the renderer
@@ -296,6 +372,9 @@ public class ArActivity extends ComponentActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (crossWindowBlurListener != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            getWindowManager().removeCrossWindowBlurEnabledListener(crossWindowBlurListener);
+        }
         if (session != null) {
             session.close();
             session = null;
