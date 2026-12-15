@@ -129,6 +129,8 @@ public class ArRenderer implements GLSurfaceView.Renderer {
     private final float[] modelViewMatrix = new float[16]; // Model view matrix of the shape being drawn
     private final float[] mvpMatrix = new float[16]; // Model view projection matrix of the shape being drawn
     private final float[] vector = new float[4]; // Reusable vector
+    private final float[] sunInverseMatrix = new float[16]; // Inverse of the Sun's model view matrix
+    private final float[] sunCameraLocal = new float[3]; // Camera position in the Sun's own frame, in Sun radii
     private final float[] vectorResult = new float[4]; // Reusable result vector
     private final float[] lightDirection = new float[3]; // Direction of sunlight in view space
     private final float[] lightColor = new float[]{1.2f, 1.1f, 0.9f}; // Color of sunlight (warm white)
@@ -532,7 +534,11 @@ public class ArRenderer implements GLSurfaceView.Renderer {
         // The Sun
         placeModel(0.0f, 0.0f, 0.0f, SUN_RADIUS);
         float glow = 0.5f + (float) (Math.sin(System.nanoTime() / 1_000_000_000.0) * 0.2);
-        sphere.drawSun(sunTexture, mvpMatrix, glow);
+        Matrix.invertM(sunInverseMatrix, 0, modelViewMatrix, 0); // The camera sits at the origin of view space
+        sunCameraLocal[0] = sunInverseMatrix[12];
+        sunCameraLocal[1] = sunInverseMatrix[13];
+        sunCameraLocal[2] = sunInverseMatrix[14];
+        sphere.drawSun(sunTexture, mvpMatrix, glow, sunCameraLocal, (float) ((System.nanoTime() / 1.0e9) % 4096.0));
 
         // The planets at their real longitude, with distances compressed
         double julianDate = currentJulianDate();

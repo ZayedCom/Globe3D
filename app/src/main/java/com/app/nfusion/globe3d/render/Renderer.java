@@ -23,7 +23,9 @@ public class Renderer implements GLSurfaceView.Renderer {
     private static final float baseCameraDistance = 8.5f; // Default camera distance from target in radii of the target
     private static final float minCameraDistanceRadii = 1.3f; // Minimum safe distance in radii of the target to prevent collision
     private static final float moonMinDistanceFactor = 1.25f; // The Moon's minimum distance is larger so the zoom stops earlier
-    private static final float fieldOfView = 45.0f; // Vertical field of view in degrees
+    private static final float fieldOfView = 45.0f; // Vertical field of view in degrees when zoomed out
+    private static final float telephotoFieldOfView = 15.0f; // Vertical field of view in degrees at the closest zoom, like a telephoto lens
+    private static final float telephotoSmoothing = 0.12f; // Share of the gap to the wanted lens that is closed each frame
     private static final float minElevation = -1.4f; // Minimum camera vertical angle
     private static final float maxElevation = 1.4f; // Maximum camera vertical angle
     private static final float fullTurn = (float) (Math.PI * 2.0f); // Full rotation in radians
@@ -37,6 +39,8 @@ public class Renderer implements GLSurfaceView.Renderer {
     private static final float zoomOutPullLimit = 0.75f; // Accumulated pinch-out at Neptune's farthest zoom that opens the Solar System view
     private static final float focusShiftNdc = 0.42f; // How far the focused planet moves up the screen (screen height is 2) while a card is shown below it
     private static final float focusZoomFactor = 0.85f; // Distance factor that makes the planet a little smaller while it is moved to the top
+    private static final float zoomBlurStart = 0.3f; // Zoom progress where the blur behind the focused body starts to appear
+    private static final float zoomBlurFull = 0.7f; // Zoom progress where that blur is complete
     private static final float focusBlurRadiusDp = 7.0f; // Radius of the blur behind the focused planet
     private static final float focusSpinDegreesPerSecond = 14.0f; // Visible spin of the planet while its info is shown
     private static final float MOON_TEXTURE_MIN_PIXELS = 4.0f; // Radius on the screen in pixels from which a moon loads its texture
@@ -147,6 +151,8 @@ public class Renderer implements GLSurfaceView.Renderer {
     private volatile int cameraTarget = SolarSystemData.EARTH; // Current camera focus: 0=Sun, 1=Mercury, 2=Venus, 3=Earth, 4=Moon, 5=Mars, 6=Jupiter, 7=Saturn, 8=Uranus, 9=Neptune, 10=Solar System, 11 and above=major moons
     private volatile int moonsViewPlanet = NO_BODY; // Planet whose moons are framed, or NO_BODY
     private volatile int highlightedTarget = NO_BODY; // Moon that was just tapped and is being flown to
+    private float currentFieldOfView = fieldOfView; // Vertical field of view of this frame, it narrows while zooming in
+    private float telephotoFactor = 1.0f; // How many times the camera is pulled back while the view is narrowed, so the focused body keeps its size
     private float zoomScale = 1.0f; // Current zoom level multiplier
     private volatile float targetScreenX; // Screen x of the focused body in pixels
     private volatile float targetScreenY; // Screen y of the focused body in pixels
@@ -163,6 +169,8 @@ public class Renderer implements GLSurfaceView.Renderer {
     private volatile boolean focusSpinning = false; // Whether the planet spins visibly
     private float focusShiftAmount = 0.0f; // Animated amount of the shift (0 to 1)
     private float focusBlurAmount = 0.0f; // Animated amount of the blur (0 to 1)
+    private float zoomBlurWanted = 0.0f; // Blur the closest zoom asks for this frame (0 to 1)
+    private float zoomBlurAmount = 0.0f; // Animated amount of the blur of the closest zoom (0 to 1)
     private float focusSpinAngle = 0.0f; // Extra spin angle of the focused planet in degrees
     private boolean focusAnglesSaved = false; // Whether the camera angles from before the focus are saved
     private float savedAzimuth; // Camera horizontal angle from before the focus
@@ -204,6 +212,14 @@ public class Renderer implements GLSurfaceView.Renderer {
     private final float[] shellMatrix = new float[16]; // Reusable model matrix for atmosphere shells
     private final float[] ringModelScratch = new float[16]; // Reusable model matrix for Saturn's rings
     private final float[] lightDirection = new float[3]; // Direction of sunlight (from Sun to the body being drawn)
+    private final float[] sunInverseMatrix = new float[16]; // Inverse of the Sun's model matrix, it gives the camera in the Sun's own frame
+    private final float[] sunCameraLocal = new float[3]; // Camera position in the Sun's own frame, in Sun radii
+    private final float[] sunGlowRight = new float[3]; // Direction of the right of the screen in space, for the glow quad
+    private final float[] sunGlowUp = new float[3]; // Direction of the top of the screen in space, for the glow quad
+    private static final float SUN_TIME_WRAP_SECONDS = 4096.0f; // Animation time of the Sun restarts after this many seconds
+    private static final float SUN_GLOW_RADII = 7.0f; // Half size of the glow quad in Sun radii
+    private static final float SUN_GLOW_MIN_DISTANCE_FRACTION = 0.02f; // Smallest half size of the glow quad as a share of its distance, so the far Sun still glows
+    private static final float SUN_GLOW_STRENGTH = 0.9f; // Brightness of the glow
     private final float[] lightColor = new float[]{1.2f, 1.1f, 0.9f}; // Color of sunlight (warm white)
     private final float[] relativePosition = new float[4]; // Reusable position of a body relative to the camera
     private final float[] clipPosition = new float[4]; // Reusable clip space position of a body
@@ -597,7 +613,7 @@ public class Renderer implements GLSurfaceView.Renderer {
         }
 
         // The scene behind a focused planet is rendered offscreen and blurred, then the planet is drawn sharp on top
-        boolean gaussian = focusBlurAmount > 0.02f && blurFramebuffer != 0 && eclipse == null
+        boolean gaussian = Math.max(focusBlurAmount, zoomBlurAmount) > 0.02f && blurFramebuffer != 0 && eclipse == null
                 && cameraTarget != SolarSystemData.SOLAR_SYSTEM;
 
         // During a transition, render the whole scene offscreen so the blur can be applied to the full frame
@@ -647,6 +663,11 @@ public class Renderer implements GLSurfaceView.Renderer {
             drawSmallBodies();
         }
 
+        // The glow goes after every body so planets in front of the Sun hide it, while the focused Sun gets its own glow after the blur
+        if (!gaussian || cameraTarget != SolarSystemData.SUN) {
+            drawSunGlow();
+        }
+
         if (gaussian) {
             // No names or rings are drawn over the focused planet's blurred surroundings
             clearMarkers();
@@ -656,6 +677,9 @@ public class Renderer implements GLSurfaceView.Renderer {
                 drawMajorMoon(cameraTarget - SolarSystemData.MOON_FIRST);
             } else {
                 drawBody(cameraTarget);
+                if (cameraTarget == SolarSystemData.SUN) {
+                    drawSunGlow();
+                }
             }
             return;
         }
@@ -980,6 +1004,7 @@ public class Renderer implements GLSurfaceView.Renderer {
         float blend = Math.min(1.0f, deltaSeconds * focusAnimationSpeed);
         focusShiftAmount += ((focusShifted ? 1.0f : 0.0f) - focusShiftAmount) * blend;
         focusBlurAmount += ((focusBlurred ? 1.0f : 0.0f) - focusBlurAmount) * blend;
+        zoomBlurAmount += (zoomBlurWanted - zoomBlurAmount) * blend;
         if (focusSpinning) {
             focusSpinAngle = (focusSpinAngle + focusSpinDegreesPerSecond * deltaSeconds) % 360.0f;
         }
@@ -1191,6 +1216,19 @@ public class Renderer implements GLSurfaceView.Renderer {
             }
         }
 
+        // Zooming in narrows the field of view and moves the camera back by the same factor, so the focused body keeps its size
+        // while the bodies behind it look larger and closer, like a telephoto lens
+        float maxZoom = Math.min(maxScale, baseCameraDistance / getMinDistanceRadii(cameraTarget)); // The closest zoom that can be reached
+        float zoomProgress = maxZoom > 1.001f ? Math.clamp((float) (Math.log(zoomScale) / Math.log(maxZoom)), 0.0f, 1.0f) : 0.0f;
+        float blurProgress = Math.clamp((zoomProgress - zoomBlurStart) / (zoomBlurFull - zoomBlurStart), 0.0f, 1.0f);
+        zoomBlurWanted = blurProgress * blurProgress * (3.0f - 2.0f * blurProgress); // Eased again in updateSimulation, so it fades in and out smoothly
+        zoomProgress = zoomProgress * zoomProgress * (3.0f - 2.0f * zoomProgress);
+        float maxFactor = (float) (Math.tan(Math.toRadians(fieldOfView / 2.0)) / Math.tan(Math.toRadians(telephotoFieldOfView / 2.0)));
+        float wantedFactor = 1.0f + (maxFactor - 1.0f) * zoomProgress;
+        telephotoFactor += (wantedFactor - telephotoFactor) * telephotoSmoothing; // Eased so a jump of the zoom never snaps the lens
+        currentFieldOfView = (float) Math.toDegrees(2.0 * Math.atan(Math.tan(Math.toRadians(fieldOfView / 2.0)) / telephotoFactor));
+        cameraDistance *= telephotoFactor;
+
         double offsetX = cameraDistance * Math.cos(cameraElevation) * Math.sin(cameraAzimuth);
         double offsetY = cameraDistance * Math.sin(cameraElevation);
         double offsetZ = cameraDistance * Math.cos(cameraElevation) * Math.cos(cameraAzimuth);
@@ -1221,7 +1259,7 @@ public class Renderer implements GLSurfaceView.Renderer {
         farPlane = (float) Math.max(farthest * FAR_PLANE_MARGIN, nearPlane * 100.0);
 
         float ratio = (float) surfaceWidth / surfaceHeight;
-        Matrix.perspectiveM(earthProjectionMatrix, 0, fieldOfView, ratio, nearPlane, farPlane);
+        Matrix.perspectiveM(earthProjectionMatrix, 0, currentFieldOfView, ratio, nearPlane, farPlane);
 
         // Move the picture up so the focused planet sits above the card
         if (focusShiftAmount > 0.001f) {
@@ -1278,6 +1316,29 @@ public class Renderer implements GLSurfaceView.Renderer {
         }
     }
 
+    // Seconds that drive the animation of the Sun, wrapped so the float keeps its precision
+    private static float getSunTime() {
+        return (float) ((System.nanoTime() / 1.0e9) % SUN_TIME_WRAP_SECONDS);
+    }
+
+    // Draw the glow of the Sun on top of the scene: a camera facing quad that is larger than the Sun and never smaller than a share of its distance
+    private void drawSunGlow() {
+        setRelativePosition(SolarSystemData.SUN);
+        float distance = (float) Math.sqrt(relativePosition[0] * relativePosition[0]
+                + relativePosition[1] * relativePosition[1] + relativePosition[2] * relativePosition[2]);
+        float sunRadius = (float) SolarSystemData.radiusUnits(SolarSystemData.SUN);
+        float halfSize = Math.max(sunRadius * SUN_GLOW_RADII, distance * SUN_GLOW_MIN_DISTANCE_FRACTION);
+
+        // The screen's right and up directions are the first two rows of the view rotation
+        sunGlowRight[0] = earthViewMatrix[0];
+        sunGlowRight[1] = earthViewMatrix[4];
+        sunGlowRight[2] = earthViewMatrix[8];
+        sunGlowUp[0] = earthViewMatrix[1];
+        sunGlowUp[1] = earthViewMatrix[5];
+        sunGlowUp[2] = earthViewMatrix[9];
+        sphere.drawSunGlow(viewProjMatrix, relativePosition, sunGlowRight, sunGlowUp, halfSize, sunRadius, getSunTime(), SUN_GLOW_STRENGTH);
+    }
+
     // Get the extra spin of a body while its planet info is shown (only the focused body spins)
     private float focusSpinOffset(int body) {
         return body == cameraTarget ? focusSpinAngle : 0.0f;
@@ -1299,9 +1360,13 @@ public class Renderer implements GLSurfaceView.Renderer {
         updateLightDirection(body);
 
         if (body == SolarSystemData.SUN) {
-            // Draw Sun with glow effect
+            // Draw the animated Sun, the shader needs the camera in the Sun's own frame to darken the edge of the disc
             float glowIntensity = 0.5f + (float) (Math.sin(System.currentTimeMillis() / 1000.0) * 0.2);
-            sphere.drawSun(bodyTextures[body], mvpMatrix, glowIntensity);
+            Matrix.invertM(sunInverseMatrix, 0, tempMatrix, 0);
+            sunCameraLocal[0] = sunInverseMatrix[12];
+            sunCameraLocal[1] = sunInverseMatrix[13];
+            sunCameraLocal[2] = sunInverseMatrix[14];
+            sphere.drawSun(bodyTextures[body], mvpMatrix, glowIntensity, sunCameraLocal, getSunTime());
         } else if (body == SolarSystemData.EARTH) {
             // Draw the Earth with specular, normal maps, and lighting, honoring the layer toggles
             float cloudRotationDegrees = (float) (((julianDate - SolarSystemData.J2000) * cloudDriftDegreesPerDay) % 360.0);
@@ -1371,7 +1436,7 @@ public class Renderer implements GLSurfaceView.Renderer {
         // A moon smaller than a pixel is not drawn, and one that is small keeps a plain color instead of loading its texture
         float distance = (float) Math.sqrt(relativePosition[0] * relativePosition[0] + relativePosition[1] * relativePosition[1]
                 + relativePosition[2] * relativePosition[2]);
-        float pixelRadius = radius / Math.max(distance, 1.0e-6f) * (surfaceHeight / 2.0f) / (float) Math.tan(Math.toRadians(fieldOfView / 2.0));
+        float pixelRadius = radius / Math.max(distance, 1.0e-6f) * (surfaceHeight / 2.0f) / (float) Math.tan(Math.toRadians(currentFieldOfView / 2.0));
         if (pixelRadius < MOON_MIN_DRAW_PIXELS && cameraTarget != target) return;
 
         // The model is the shape scaled in its own axes, then turned so its long axis points at the planet, then moved
@@ -1445,7 +1510,7 @@ public class Renderer implements GLSurfaceView.Renderer {
     // Publish where every other body appears on screen so the marker overlay can draw rings and names
     private void updateMarkers() {
         float[] markers = markerBuffers[markerWriteIndex];
-        float projectionScale = (surfaceHeight / 2.0f) / (float) Math.tan(Math.toRadians(fieldOfView / 2.0));
+        float projectionScale = (surfaceHeight / 2.0f) / (float) Math.tan(Math.toRadians(currentFieldOfView / 2.0));
 
         // Find where the focused body is so markers hidden behind it can be skipped (the Solar System view has nothing to hide behind)
         setRelativePosition(cameraTarget);
@@ -1780,7 +1845,7 @@ public class Renderer implements GLSurfaceView.Renderer {
         GLES32.glActiveTexture(GLES32.GL_TEXTURE0);
         GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, blurColorTexture);
         GLES32.glUniform1i(gaussSceneHandler, 0);
-        float radius = focusBlurRadiusDp * density * focusBlurAmount;
+        float radius = focusBlurRadiusDp * density * Math.max(focusBlurAmount, zoomBlurAmount);
         GLES32.glUniform2f(gaussRadiusHandler, radius / surfaceWidth, radius / surfaceHeight);
 
         GLES32.glEnableVertexAttribArray(0);

@@ -82,6 +82,16 @@ public class Sphere {
     // Private instance variables - Shader uniforms - Sun
     private int sunTextureUniformHandler; // Shader uniform location for Sun texture
     private int sunGlowIntensityUniformHandler; // Shader uniform location for Sun glow intensity
+    private int sunTimeUniformHandler; // Shader uniform location for the animation time of the Sun surface
+    private int sunCameraUniformHandler; // Shader uniform location for the camera position in the Sun's own frame
+    private int programSunGlow; // OpenGL shader program ID for the glow around the Sun
+    private int sunGlowViewProjHandler; // Shader uniform location for the glow view-projection matrix
+    private int sunGlowCenterHandler; // Shader uniform location for the glow center
+    private int sunGlowRightHandler; // Shader uniform location for the glow quad right half-extent
+    private int sunGlowUpHandler; // Shader uniform location for the glow quad up half-extent
+    private int sunGlowFractionHandler; // Shader uniform location for the Sun disc size relative to the glow quad
+    private int sunGlowTimeHandler; // Shader uniform location for the glow animation time
+    private int sunGlowStrengthHandler; // Shader uniform location for the glow strength
     private int sunLightDirectionUniformHandler; // Shader uniform location for light direction vector
     private int sunLightColorUniformHandler; // Shader uniform location for light color
 
@@ -158,7 +168,7 @@ public class Sphere {
                         "  gl_Position = uMVPMatrix * aPosition;" +                                     // Calculate final position based on MVP matrix
                         "  vTexCoord = aTexCoord;" +                                                    // Pass texture coordinates to the fragment shader
                         "  vNormal = normalize(mat3(uModelMatrix) * aNormal);" +                        // Transform and normalize normal vector
-                        "  vec3 eastLocal = cross(vec3(0.0, 1.0, 0.0), aNormal);" +                    // The poles are on the local y axis, so east is perpendicular to it and to the normal
+                        "  vec3 eastLocal = cross(vec3(0.0, 1.0, 0.0), aNormal);" +                    // The poles are on the local y-axis, so east is perpendicular to it and to the normal
                         "  float eastLength = length(eastLocal);" +                                    // Zero at the poles where east is undefined
                         "  vEast = eastLength > 0.0001 ? normalize(mat3(uModelMatrix) * eastLocal) : vec3(0.0);" + // World-space east, or zero at the poles
                         "  vPosition = vec3(uModelMatrix * aPosition);" +                               // Transform position to world space
@@ -300,20 +310,111 @@ public class Sphere {
                         "  gl_FragColor = vec4(finalColor, planetColor.a);" +                          // Output final color
                         "}";
 
-        // Fragment shader code for Sun with glowing effect
+        // Vertex shader code for the Sun: it passes the position on the sphere and the direction to the camera in the Sun's own frame
+        String sunVertexShaderCode =
+                "uniform mat4 uMVPMatrix;" +
+                        "uniform vec3 uCameraLocal;" +                                                   // Camera position in the Sun's own frame, in sphere radii
+                        "attribute vec4 aPosition;" +
+                        "attribute vec2 aTexCoord;" +
+                        "varying vec2 vTexCoord;" +
+                        "varying vec3 vLocal;" +                                                         // Point on the unit sphere, it is also the surface normal
+                        "varying vec3 vView;" +                                                          // Direction from the point to the camera
+                        "void main() {" +
+                        "  gl_Position = uMVPMatrix * aPosition;" +
+                        "  vTexCoord = aTexCoord;" +
+                        "  vLocal = aPosition.xyz;" +
+                        "  vView = uCameraLocal - aPosition.xyz;" +
+                        "}";
+
+        // Fragment shader code for the animated Sun: drifting plasma, boiling granulation, flares, pulsing and limb darkening
         String sunFragmentShaderCode =
                 "precision mediump float;" +                                                            // Set floating-point precision
                         "uniform sampler2D uSunTexture;" +                                              // Uniform sampler for sun texture
-                        "uniform float uGlowIntensity;" +                                               // Uniform for glow intensity
-                        "varying vec2 vTexCoord;" +                                                     // Varying variable to receive texture coordinates from vertex shader
+                        "uniform float uGlowIntensity;" +                                               // Slow pulse of the overall brightness
+                        "uniform float uTime;" +                                                        // Animation time in seconds
+                        "varying vec2 vTexCoord;" +
+                        "varying vec3 vLocal;" +
+                        "varying vec3 vView;" +
+                        "float hash(vec3 p) {" +                                                         // Pseudo random value of a lattice point
+                        "  p = fract(p * 0.3183099 + 0.1);" +
+                        "  p *= 17.0;" +
+                        "  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));" +
+                        "}" +
+                        "float noise(vec3 x) {" +                                                        // Smooth value noise in 3D, so the surface has no seam or pole pinch
+                        "  vec3 i = floor(x);" +
+                        "  vec3 f = fract(x);" +
+                        "  f = f * f * (3.0 - 2.0 * f);" +
+                        "  return mix(mix(mix(hash(i), hash(i + vec3(1.0, 0.0, 0.0)), f.x)," +
+                        "                 mix(hash(i + vec3(0.0, 1.0, 0.0)), hash(i + vec3(1.0, 1.0, 0.0)), f.x), f.y)," +
+                        "             mix(mix(hash(i + vec3(0.0, 0.0, 1.0)), hash(i + vec3(1.0, 0.0, 1.0)), f.x)," +
+                        "                 mix(hash(i + vec3(0.0, 1.0, 1.0)), hash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);" +
+                        "}" +
+                        "float fbm(vec3 p) {" +                                                          // Four octaves of noise
+                        "  float v = 0.0;" +
+                        "  float a = 0.5;" +
+                        "  for (int i = 0; i < 4; i++) {" +
+                        "    v += a * noise(p);" +
+                        "    p = p * 2.03 + vec3(1.7, 9.2, 3.1);" +
+                        "    a *= 0.5;" +
+                        "  }" +
+                        "  return v;" +
+                        "}" +
                         "void main() {" +
-                        "  vec4 sunColor = texture2D(uSunTexture, vTexCoord);" +                       // Sample sun texture
-                        "  vec2 center = vec2(0.5, 0.5);" +                                             // Texture center
-                        "  float dist = distance(vTexCoord, center);" +                                 // Distance from center
-                        "  float glow = 1.0 + uGlowIntensity * (1.0 - dist * 2.0);" +                  // Calculate glow based on distance
-                        "  glow = max(glow, 1.0);" +                                                    // Ensure minimum brightness
-                        "  vec3 finalColor = sunColor.rgb * glow;" +                                    // Apply glow to sun color
-                        "  gl_FragColor = vec4(finalColor, sunColor.a);" +                               // Output final color with glow
+                        "  vec3 n = normalize(vLocal);" +
+                        "  float mu = clamp(dot(n, normalize(vView)), 0.0, 1.0);" +                      // 1 at the middle of the disc, 0 at the limb
+                        "  float t = uTime;" +
+                        "  vec3 flow = vec3(fbm(n * 5.0 + vec3(0.0, t * 0.02, 0.0))," +                   // Slow drift of the plasma bends the texture a little
+                        "                   fbm(n * 5.0 + vec3(7.3, t * 0.02, 2.1)), 0.0);" +
+                        "  vec3 base = texture2D(uSunTexture, vTexCoord + (flow.xy - 0.5) * 0.012).rgb;" +
+                        "  float cells = smoothstep(0.30, 0.75, fbm(n * 38.0 + vec3(t * 0.06, -t * 0.045, t * 0.05)));" + // Granules rise, brighten and fade
+                        "  float fine = noise(n * 90.0 + vec3(0.0, t * 0.12, t * 0.07));" +
+                        "  vec3 color = base * (0.78 + 0.55 * cells + 0.12 * (fine - 0.5));" +
+                        "  color *= 0.9 + 0.22 * fbm(n * 3.0 + vec3(t * 0.015, 0.0, -t * 0.012));" +    // Large hot and cool areas that slowly change
+                        "  float flare = smoothstep(0.62, 0.80, fbm(n * 9.0 + vec3(t * 0.03, 0.0, t * 0.02)));" + // Bright active regions that flicker
+                        "  color += vec3(1.0, 0.55, 0.2) * flare * (0.22 + 0.12 * sin(t * 0.9 + n.x * 7.0));" +
+                        "  vec3 limb = vec3(1.0) - vec3(0.42, 0.60, 0.82) * (1.0 - mu);" +             // The edge is cooler and redder than the middle
+                        "  color *= limb;" +
+                        "  color *= 1.2 + (uGlowIntensity - 0.5) * 0.3;" +
+                        "  gl_FragColor = vec4(color, 1.0);" +
+                        "}";
+
+        // Vertex shader code of the glow: one quad facing the camera, built from the vertex index
+        String sunGlowVertexShaderCode =
+                "#version 300 es\n" +
+                        "uniform mat4 uViewProj;" +
+                        "uniform vec3 uCenter;" +
+                        "uniform vec3 uRight;" +                                                         // Half width of the quad as a vector in space
+                        "uniform vec3 uUp;" +                                                            // Half height of the quad as a vector in space
+                        "out vec2 vUv;" +
+                        "void main() {" +
+                        "  vec2 c = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1)) * 2.0 - 1.0;" +
+                        "  vUv = c;" +
+                        "  gl_Position = uViewProj * vec4(uCenter + uRight * c.x + uUp * c.y, 1.0);" +
+                        "}";
+
+        // Fragment shader code of the glow: a bright halo and a corona with faint moving streamers, fading to nothing at the quad edge
+        String sunGlowFragmentShaderCode =
+                "#version 300 es\n" +
+                        "precision highp float;" +
+                        "in vec2 vUv;" +
+                        "uniform float uSunFraction;" +                                                  // Radius of the Sun disc as a fraction of the quad half size
+                        "uniform float uTime;" +
+                        "uniform float uStrength;" +
+                        "out vec4 fragColor;" +
+                        "void main() {" +
+                        "  float r = length(vUv);" +
+                        "  if (r >= 1.0) discard;" +
+                        "  float rs = clamp(uSunFraction, 0.0005, 0.5);" +
+                        "  float d = max(r - rs, 0.0) / (1.0 - rs);" +                                 // 0 at the edge of the Sun, 1 at the edge of the quad
+                        "  float a = atan(vUv.y, vUv.x);" +
+                        "  float streak = 1.0 + 0.10 * sin(a * 5.0 + uTime * 0.20) + 0.07 * sin(a * 9.0 - uTime * 0.13) + 0.05 * sin(a * 17.0 + uTime * 0.31);" +
+                        "  float core = exp(-d * 14.0);" +
+                        "  float mid = exp(-d * 4.5) * streak;" +
+                        "  float outer = exp(-d * 1.6) * streak;" +
+                        "  float g = (0.85 * core + 0.45 * mid + 0.18 * outer) * (1.0 - d) * (1.0 - d);" +
+                        "  g *= 0.94 + 0.06 * sin(uTime * 0.8);" +
+                        "  vec3 color = mix(vec3(1.0, 0.45, 0.12), vec3(1.0, 0.88, 0.62), clamp(core * 0.8 + mid * 0.3, 0.0, 1.0));" +
+                        "  fragColor = vec4(color, clamp(g * uStrength, 0.0, 1.0));" +
                         "}";
 
         int vertexShader = loadShader(GLES32.GL_VERTEX_SHADER, vertexShaderCode);
@@ -323,6 +424,9 @@ public class Sphere {
         int earthFragmentShader = loadShader(GLES32.GL_FRAGMENT_SHADER, earthFragmentShaderCode);
         int planetFragmentShader = loadShader(GLES32.GL_FRAGMENT_SHADER, planetFragmentShaderCode);
         int sunFragmentShader = loadShader(GLES32.GL_FRAGMENT_SHADER, sunFragmentShaderCode);
+        int sunVertexShader = loadShader(GLES32.GL_VERTEX_SHADER, sunVertexShaderCode);
+        int sunGlowVertexShader = loadShader(GLES32.GL_VERTEX_SHADER, sunGlowVertexShaderCode);
+        int sunGlowFragmentShader = loadShader(GLES32.GL_FRAGMENT_SHADER, sunGlowFragmentShaderCode);
 
         // Fragment shader code for rings with alpha transparency
         String ringFragmentShaderCode =
@@ -359,7 +463,8 @@ public class Sphere {
         // Link every program with the same fixed attribute locations so shared handles are valid on all devices
         programEarth = createProgram("earth", earthVertexShader, earthFragmentShader);
         programPlanet = createProgram("planet", planetVertexShader, planetFragmentShader);
-        programSun = createProgram("sun", vertexShader, sunFragmentShader);
+        programSun = createProgram("sun", sunVertexShader, sunFragmentShader);
+        programSunGlow = createProgram("sunGlow", sunGlowVertexShader, sunGlowFragmentShader);
         programBackground = createProgram("background", vertexShader, sphereFragmentShader);
         programRings = createProgram("rings", vertexShader, ringFragmentShader);
         programShell = createProgram("shell", earthVertexShader, shellFragmentShader);
@@ -382,6 +487,15 @@ public class Sphere {
         earthNormalTextureUniformHandler = GLES32.glGetUniformLocation(programEarth, "uNormalTexture");
         sunTextureUniformHandler = GLES32.glGetUniformLocation(programSun, "uSunTexture");
         sunGlowIntensityUniformHandler = GLES32.glGetUniformLocation(programSun, "uGlowIntensity");
+        sunTimeUniformHandler = GLES32.glGetUniformLocation(programSun, "uTime");
+        sunCameraUniformHandler = GLES32.glGetUniformLocation(programSun, "uCameraLocal");
+        sunGlowViewProjHandler = GLES32.glGetUniformLocation(programSunGlow, "uViewProj");
+        sunGlowCenterHandler = GLES32.glGetUniformLocation(programSunGlow, "uCenter");
+        sunGlowRightHandler = GLES32.glGetUniformLocation(programSunGlow, "uRight");
+        sunGlowUpHandler = GLES32.glGetUniformLocation(programSunGlow, "uUp");
+        sunGlowFractionHandler = GLES32.glGetUniformLocation(programSunGlow, "uSunFraction");
+        sunGlowTimeHandler = GLES32.glGetUniformLocation(programSunGlow, "uTime");
+        sunGlowStrengthHandler = GLES32.glGetUniformLocation(programSunGlow, "uStrength");
         sunLightDirectionUniformHandler = GLES32.glGetUniformLocation(programEarth, "uLightDirection");
         sunLightColorUniformHandler = GLES32.glGetUniformLocation(programEarth, "uLightColor");
         backgroundTextureUniformHandler = GLES32.glGetUniformLocation(programBackground, "uEarthTexture");
@@ -875,8 +989,8 @@ public class Sphere {
         GLES32.glEnable(GLES32.GL_DEPTH_TEST);
     }
 
-    // Draw the Sun using the specified Sun texture and MVP matrix with glow effect
-    public void drawSun(int sunTexture, float[] mvpMatrix, float glowIntensity) {
+    // Draw the animated Sun surface, cameraLocal is the camera position in the Sun's own frame and time is in seconds
+    public void drawSun(int sunTexture, float[] mvpMatrix, float glowIntensity, float[] cameraLocal, float time) {
         GLES32.glUseProgram(programSun);
         bindSphere(false);
 
@@ -885,9 +999,31 @@ public class Sphere {
         GLES32.glUniform1i(sunTextureUniformHandler, 0);
 
         GLES32.glUniform1f(sunGlowIntensityUniformHandler, glowIntensity);
+        GLES32.glUniform1f(sunTimeUniformHandler, time);
+        GLES32.glUniform3fv(sunCameraUniformHandler, 1, cameraLocal, 0);
         GLES32.glUniformMatrix4fv(matrixHandlerSun, 1, false, mvpMatrix, 0);
 
         drawSphereElements(false);
+    }
+
+    // Draw the glow around the Sun as a quad facing the camera, added on top of the scene without writing depth.
+    // center is relative to the camera, right and up are the unit directions of the screen, halfSize and sunRadius are in render units
+    public void drawSunGlow(float[] viewProjMatrix, float[] center, float[] right, float[] up, float halfSize, float sunRadius, float time, float strength) {
+        GLES32.glUseProgram(programSunGlow);
+        GLES32.glBlendFunc(GLES32.GL_SRC_ALPHA, GLES32.GL_ONE);
+        GLES32.glDepthMask(false);
+
+        GLES32.glUniformMatrix4fv(sunGlowViewProjHandler, 1, false, viewProjMatrix, 0);
+        GLES32.glUniform3fv(sunGlowCenterHandler, 1, center, 0);
+        GLES32.glUniform3f(sunGlowRightHandler, right[0] * halfSize, right[1] * halfSize, right[2] * halfSize);
+        GLES32.glUniform3f(sunGlowUpHandler, up[0] * halfSize, up[1] * halfSize, up[2] * halfSize);
+        GLES32.glUniform1f(sunGlowFractionHandler, sunRadius / halfSize);
+        GLES32.glUniform1f(sunGlowTimeHandler, time);
+        GLES32.glUniform1f(sunGlowStrengthHandler, strength);
+        GLES32.glDrawArrays(GLES32.GL_TRIANGLE_STRIP, 0, 4);
+
+        GLES32.glDepthMask(true);
+        GLES32.glBlendFunc(GLES32.GL_SRC_ALPHA, GLES32.GL_ONE_MINUS_SRC_ALPHA);
     }
 
     // Draw rings using the specified ring texture, view-projection matrix, and model matrix
