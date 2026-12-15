@@ -25,9 +25,9 @@
     <string name="show_moons">Show moons</string>
 
     <!-- Moons -->
-    <string name="major_moons" tools:ignore="PluralsCandidate">%1$d major moons</string>
+    <string name="major_moons" tools:ignore="PluralsCandidate">%1$d moons</string>
     <string name="tap_moon_hint">Tap a moon to fly to it</string>
-    <string name="major_moon_one">1 major moon</string>
+    <string name="major_moon_one">1 moon</string>
     <string name="asteroid_belt">Asteroid belt</string>
     <string name="comet">Comet</string>
     <string name="comet_tails">ion tail · dust tail</string>

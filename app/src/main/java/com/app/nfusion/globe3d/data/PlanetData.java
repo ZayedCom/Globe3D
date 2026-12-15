@@ -8,11 +8,16 @@ import java.util.Locale;
 
 // Data class containing physical, orbital, and exploration information for celestial bodies
 public class PlanetData {
-    // Static constants - Resources of the major moons (index 0 to 6 is Io, Europa, Ganymede, Callisto, Titan, Phobos, Deimos)
-    public static final int[] MOON_NAME_RESOURCES = {R.string.io_name, R.string.europa_name, R.string.ganymede_name,
-            R.string.callisto_name, R.string.titan_name, R.string.phobos_name, R.string.deimos_name}; // Name of each moon
-    private static final int[] MOON_FACT_RESOURCES = {R.array.io_facts, R.array.europa_facts, R.array.ganymede_facts,
-            R.array.callisto_facts, R.array.titan_facts, R.array.phobos_facts, R.array.deimos_facts}; // Facts of each moon
+    // Static constants - Resources of the moons, in the order of MoonCatalog
+    public static final int[] MOON_NAME_RESOURCES = new int[SolarSystemData.MOON_COUNT]; // Name of each moon
+    private static final int[] MOON_FACT_RESOURCES = new int[SolarSystemData.MOON_COUNT]; // Facts of each moon
+
+    static {
+        for (int moon = 0; moon < SolarSystemData.MOON_COUNT; moon++) {
+            MOON_NAME_RESOURCES[moon] = SolarSystemData.MOONS[moon].nameResource;
+            MOON_FACT_RESOURCES[moon] = SolarSystemData.MOONS[moon].factsResource;
+        }
+    }
     private static final int[] PLANET_NAME_RESOURCES = {R.string.sun_name, R.string.mercury_name, R.string.venus_name,
             R.string.earth_name, R.string.moon_name, R.string.mars_name, R.string.jupiter_name, R.string.saturn_name,
             R.string.uranus_name, R.string.neptune_name}; // Name of each body by body index
@@ -127,12 +132,14 @@ public class PlanetData {
         return data;
     }
 
-    // Get data of a major moon (index 0 to 6 is Io, Europa, Ganymede, Callisto, Titan, Phobos, Deimos)
+    // Get data of a moon of Mars, Jupiter, Saturn, Uranus or Neptune (an index of MoonCatalog)
     public static PlanetData getMajorMoon(Context context, int moon) {
         String[] facts = context.getResources().getStringArray(MOON_FACT_RESOURCES[moon]);
         double radiusKm = SolarSystemData.MOON_RADIUS_KM[moon];
         double distanceKm = SolarSystemData.MOON_DISTANCE_KM[moon];
-        double periodDays = SolarSystemData.MOON_PERIOD_DAYS[moon];
+        double periodDays = Math.abs(SolarSystemData.MOON_PERIOD_DAYS[moon]);
+        boolean retrograde = SolarSystemData.MOON_PERIOD_DAYS[moon] < 0.0;
+        boolean locked = SolarSystemData.MOONS[moon].framed; // The close moons are tidally locked, the far irregular ones are not
         String parent = context.getString(PLANET_NAME_RESOURCES[SolarSystemData.MOON_PARENT[moon]]);
 
         PlanetData data = new PlanetData();
@@ -144,9 +151,10 @@ public class PlanetData {
                 : String.format(Locale.getDefault(), "%,.0f km", radiusKm);
         data.gravity = facts[1];
         data.density = facts[2];
-        data.rotationPeriod = String.format(Locale.getDefault(), "%.2f days (tidally locked)", periodDays);
-        data.orbitalPeriod = String.format(Locale.getDefault(), "%.2f days (around %s)", periodDays, parent);
-        data.axialTilt = "~0° (tidally locked)";
+        data.rotationPeriod = locked ? String.format(Locale.getDefault(), "%.2f days (tidally locked)", periodDays) : "Unknown";
+        data.orbitalPeriod = String.format(Locale.getDefault(), retrograde ? "%.2f days (around %s, retrograde)" : "%.2f days (around %s)",
+                periodDays, parent);
+        data.axialTilt = locked ? "~0° (tidally locked)" : "Unknown";
         data.orbitalSpeed = String.format(Locale.getDefault(), "%.2f km/s", 2.0 * Math.PI * distanceKm / (periodDays * 86400.0));
         data.orbitalEccentricity = facts[3];
         data.numberOfMoons = "0";

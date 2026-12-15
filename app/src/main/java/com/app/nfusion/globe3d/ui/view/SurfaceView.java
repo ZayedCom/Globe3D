@@ -21,8 +21,10 @@ public class SurfaceView extends GLSurfaceView {
     private static final float MIN_ELEVATION = -1.4f; // Minimum allowed camera vertical angle
     private static final float MAX_ELEVATION = 1.4f; // Maximum allowed camera vertical angle
     private static final float FULL_TURN = (float) (Math.PI * 2.0f); // Full rotation in radians
-    private static final float SWIPE_THRESHOLD = 100; // Minimum distance in pixels to register a swipe
-    private static final float SWIPE_VELOCITY_THRESHOLD = 100; // Minimum velocity to register a swipe
+    private static final float SWIPE_MIN_DISTANCE_DP = 48.0f; // Minimum horizontal distance in density-independent pixels to register a swipe
+    private static final float SWIPE_MIN_VELOCITY_DP = 1000.0f; // Minimum release speed in density-independent pixels per second, so only a quick flick switches the body
+    private static final float SWIPE_HORIZONTAL_RATIO = 2.0f; // How much faster the flick must be sideways than up or down
+    private static final long SWIPE_MAX_DURATION_MS = 300L; // Longest touch that counts as a flick, a slower drag only moves the camera
     private static final float TAP_THRESHOLD = 20; // Maximum movement in pixels to register as a tap (not a drag)
     private static final float TAP_MIN_RADIUS_DP = 24.0f; // Minimum touch radius around a body in density-independent pixels
     private static final float BODY_TOUCH_MARGIN_DP = 32.0f; // How far outside the focused body a touch still counts as turning it, in density-independent pixels
@@ -312,9 +314,16 @@ public class SurfaceView extends GLSurfaceView {
             float diffX = e2.getX() - e1.getX();
             float diffY = e2.getY() - e1.getY();
 
-            // Detect horizontal swipe gestures on empty space
+            // Only a short, quick, mostly sideways flick on empty space switches the body. Dragging the camera around, even
+            // a long or fast drag that ends slowly, is left to the camera
+            float density = getResources().getDisplayMetrics().density;
+            long duration = e2.getEventTime() - e1.getEventTime();
+            boolean quickFlick = !multiTouchInGesture
+                    && duration <= SWIPE_MAX_DURATION_MS
+                    && Math.abs(velocityX) >= SWIPE_MIN_VELOCITY_DP * density
+                    && Math.abs(velocityX) >= SWIPE_HORIZONTAL_RATIO * Math.abs(velocityY);
             if (Math.abs(diffX) > Math.abs(diffY)) {
-                if (Math.abs(diffX) > SWIPE_THRESHOLD && Math.abs(velocityX) > SWIPE_VELOCITY_THRESHOLD) {
+                if (quickFlick && Math.abs(diffX) >= SWIPE_MIN_DISTANCE_DP * density) {
                     // Swipe left (positive diffX) cycles forward: Earth ΓåÆ Sun ΓåÆ Moon ΓåÆ Earth
                     // Swipe right (negative diffX) cycles backward: Earth ΓåÆ Moon ΓåÆ Sun ΓåÆ Earth
                     boolean swipeLeft = diffX > 0;

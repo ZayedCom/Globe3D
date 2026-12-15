@@ -2,6 +2,7 @@ package com.app.nfusion.globe3d.render;
 
 import com.app.nfusion.globe3d.R;
 import com.app.nfusion.globe3d.data.EclipseData;
+import com.app.nfusion.globe3d.data.MoonCatalog;
 import com.app.nfusion.globe3d.data.PlanetData;
 import com.app.nfusion.globe3d.data.SolarSystemData;
 
@@ -38,6 +39,9 @@ public class Renderer implements GLSurfaceView.Renderer {
     private static final float focusZoomFactor = 0.85f; // Distance factor that makes the planet a little smaller while it is moved to the top
     private static final float focusBlurRadiusDp = 7.0f; // Radius of the blur behind the focused planet
     private static final float focusSpinDegreesPerSecond = 14.0f; // Visible spin of the planet while its info is shown
+    private static final float MOON_TEXTURE_MIN_PIXELS = 4.0f; // Radius on the screen in pixels from which a moon loads its texture
+    private static final float MOON_MIN_DRAW_PIXELS = 0.3f; // Radius on the screen in pixels under which a moon is not drawn
+    private static final int MOON_TEXTURE_CACHE = 12; // Most moon textures that stay loaded, the ones unused for the longest time are dropped
     private static final float focusAnimationSpeed = 6.0f; // How quickly the shift and the blur fade in and out
 
     // Static constants - Picking and markers
@@ -73,6 +77,10 @@ public class Renderer implements GLSurfaceView.Renderer {
     // Static constants - Orbit lines
     private static final int ORBIT_SEGMENTS = 180; // Number of segments for smooth orbit lines
     private static final float SELECTED_ORBIT_ALPHA = 0.7f; // Opacity of the orbit line of the focused body
+    private static final float ORBIT_APPEAR_SECONDS = 0.8f; // Time the orbit lines take to fade in or out
+    private static final float ORBIT_FADE_DISTANCES = 8.0f; // Distance, in camera distances to the focused body, where the orbit line is half as visible
+    private static final float[][] ORBIT_GLOW_RINGS = {{2.0f, 0.05f}, {4.0f, 0.03f}, {7.0f, 0.015f}}; // Glow rings as {radius in pixels at 1080 px wide, opacity of each pass}
+    private static final int ORBIT_GLOW_DIRECTIONS = 8; // Number of offset copies drawn around each glow ring
     private static final float SYSTEM_ORBIT_ALPHA = 0.22f; // Opacity of the orbit lines in the Solar System view
 
     // Final instance fields
@@ -92,6 +100,14 @@ public class Renderer implements GLSurfaceView.Renderer {
 
     // Private instance variables - Textures
     private final int[] bodyTextures = new int[SolarSystemData.BODY_COUNT]; // Surface texture ID of every body
+    private final int[] moonTextures = new int[SolarSystemData.MOON_COUNT]; // Texture ID of every moon, 0 while it is not loaded (moon textures are loaded when they are needed)
+    private final long[] moonTextureFrames = new long[SolarSystemData.MOON_COUNT]; // Frame in which every moon texture was last used
+    private final int[] textureDeleteScratch = new int[1]; // Reusable array to delete one texture
+    private int moonTextureCount = 0; // Number of moon textures that are loaded
+    private int moonPlaceholderTexture = 0; // One white pixel, drawn tinted with the average color of a moon until its texture is loaded
+    private long drawnFrames = 0; // Number of frames drawn so far
+    private boolean moonTextureLoadedThisFrame = false; // Whether a moon texture was loaded in this frame (only one is loaded per frame)
+    private final float[] moonNormalMatrix = new float[16]; // Reusable matrix for the lighting of a moon that is not round
     private int backgroundTexture; // Space background texture ID
     private int cloudTexture; // Earth cloud layer texture ID
     private int earthSpecularTexture; // Earth specular reflection map ID
@@ -310,7 +326,7 @@ public class Renderer implements GLSurfaceView.Renderer {
 
     // Whether a screen point is on the focused body or within a margin of it, drags there turn the view instead of switching bodies
     public boolean isOnFocusedBody(float x, float y, float margin) {
-        // The Solar System view has no body in the middle of the screen, a drag there always turns the view
+        // The Solar System view has nobody in the middle of the screen, a drag there always turns the view
         if (cameraTarget == SolarSystemData.SOLAR_SYSTEM) return true;
         float dx = x - targetScreenX;
         float dy = y - targetScreenY;
@@ -528,6 +544,11 @@ public class Renderer implements GLSurfaceView.Renderer {
     private int orbitPositionHandler; // Shader attribute location for orbit vertex positions
     private int orbitMatrixHandler; // Shader uniform location for orbit transformation matrix
     private int orbitAlphaHandler; // Shader uniform location for orbit line opacity
+    private int orbitOffsetHandler; // Shader uniform location for the screen offset of a glow pass
+    private int orbitFadeHandler; // Shader uniform location for the distance where the orbit line fades
+    private int orbitFocusHandler; // Shader uniform location for the point the orbit line fades away from
+    private float orbitVisibility = 0.0f; // Animated opacity of all orbit lines (0 to 1)
+    private int orbitColorHandler; // Shader uniform location for the orbit line color
     private FloatBuffer orbitBuffer; // Buffer containing orbit path vertex data
 
     // Initialize the renderer with context and set up identity matrices
@@ -550,6 +571,8 @@ public class Renderer implements GLSurfaceView.Renderer {
     @Override
     public void onDrawFrame(GL10 gl) {
         // Measure the real time since the previous frame so animation speed does not depend on the frame rate
+        drawnFrames++;
+        moonTextureLoadedThisFrame = false;
         long nowNanos = System.nanoTime();
         float deltaSeconds = lastFrameNanos == 0 ? (1.0f / 60.0f) : (nowNanos - lastFrameNanos) / 1_000_000_000.0f;
         lastFrameNanos = nowNanos;
@@ -591,6 +614,13 @@ public class Renderer implements GLSurfaceView.Renderer {
             }
             return;
         }
+
+        // The orbit lines fade out while the orbit layer is off or a planet card is shown, and fade back in afterward
+        float orbitTarget = layerOrbits && !focusShifted ? 1.0f : 0.0f;
+        float orbitStep = deltaSeconds / ORBIT_APPEAR_SECONDS;
+        orbitVisibility = orbitVisibility < orbitTarget
+                ? Math.min(orbitTarget, orbitVisibility + orbitStep)
+                : Math.max(orbitTarget, orbitVisibility - orbitStep);
 
         // Place the camera, then build the view and projection matrices for this frame
         updateCamera();
@@ -669,6 +699,11 @@ public class Renderer implements GLSurfaceView.Renderer {
         saturnRingTexture = TextureHelper.loadTexture(context, R.drawable.tex_saturn_ring_alpha);
         venusCloudTexture = TextureHelper.loadTexture(context, R.drawable.tex_venus_atmosphere);
 
+        // The moon textures are loaded when a moon is big enough on the screen. After the surface is re-created the old ones are gone
+        java.util.Arrays.fill(moonTextures, 0);
+        moonTextureCount = 0;
+        moonPlaceholderTexture = createPlaceholderTexture();
+
         initOrbitRendering();
         initBlurPass();
 
@@ -682,22 +717,78 @@ public class Renderer implements GLSurfaceView.Renderer {
         new android.os.Handler(android.os.Looper.getMainLooper()).post(this::deliverLoadingCallback);
     }
 
+    // Create a texture of one white pixel
+    private static int createPlaceholderTexture() {
+        int[] handle = new int[1];
+        GLES32.glGenTextures(1, handle, 0);
+        GLES32.glBindTexture(GLES32.GL_TEXTURE_2D, handle[0]);
+        GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_MIN_FILTER, GLES32.GL_NEAREST);
+        GLES32.glTexParameteri(GLES32.GL_TEXTURE_2D, GLES32.GL_TEXTURE_MAG_FILTER, GLES32.GL_NEAREST);
+        ByteBuffer white = ByteBuffer.allocateDirect(4);
+        white.put(new byte[]{(byte) 255, (byte) 255, (byte) 255, (byte) 255}).position(0);
+        GLES32.glTexImage2D(GLES32.GL_TEXTURE_2D, 0, GLES32.GL_RGBA, 1, 1, 0, GLES32.GL_RGBA, GLES32.GL_UNSIGNED_BYTE, white);
+        return handle[0];
+    }
+
+    // Get the texture of a moon. It is loaded the first time the moon is big enough on the screen, one per frame, and the
+    // textures that were not used for the longest time are deleted, so the 58 moons never need much memory at once. Returns 0 while not loaded
+    private int getMoonTexture(int moon, float pixelRadius) {
+        int texture = moonTextures[moon];
+        if (texture != 0) {
+            moonTextureFrames[moon] = drawnFrames;
+            return texture;
+        }
+        if (pixelRadius < MOON_TEXTURE_MIN_PIXELS || moonTextureLoadedThisFrame) return 0;
+
+        if (moonTextureCount >= MOON_TEXTURE_CACHE) {
+            int oldest = -1;
+            for (int other = 0; other < SolarSystemData.MOON_COUNT; other++) {
+                if (moonTextures[other] != 0 && moonTextureFrames[other] < drawnFrames
+                        && (oldest == -1 || moonTextureFrames[other] < moonTextureFrames[oldest])) {
+                    oldest = other;
+                }
+            }
+            if (oldest != -1) {
+                textureDeleteScratch[0] = moonTextures[oldest];
+                GLES32.glDeleteTextures(1, textureDeleteScratch, 0);
+                moonTextures[oldest] = 0;
+                moonTextureCount--;
+            }
+        }
+        texture = TextureHelper.loadAdaptiveTexture(context, SolarSystemData.MOONS[moon].textureResource);
+        moonTextures[moon] = texture;
+        moonTextureFrames[moon] = drawnFrames;
+        moonTextureCount++;
+        moonTextureLoadedThisFrame = true;
+        return texture;
+    }
+
     // Initialize orbit path rendering
     private void initOrbitRendering() {
         // Simple vertex shader for orbit lines
         String orbitVertexShaderCode =
                 "uniform mat4 uMVPMatrix;" +
+                        "uniform vec2 uOffset;" + // Screen offset in normalized device units, used to smear the line into a glow
+                        "uniform float uFadeDistance;" + // Distance where the line is half as visible, or 0 for no fade
+                        "uniform vec3 uFocus;" + // Point the line fades away from, relative to the camera
                         "attribute vec4 aPosition;" +
+                        "varying float vFade;" +
                         "void main() {" +
-                        "  gl_Position = uMVPMatrix * aPosition;" +
+                        "  vec4 clip = uMVPMatrix * aPosition;" +
+                        "  clip.xy += uOffset * clip.w;" +
+                        "  gl_Position = clip;" +
+                        "  float scaled = length(aPosition.xyz - uFocus) / max(uFadeDistance, 1.0e-6);" + // Fading from the body keeps the visible arc in place while the camera moves
+                        "  vFade = uFadeDistance > 0.0 ? 1.0 / (1.0 + scaled * scaled) : 1.0;" +
                         "}";
 
         // Simple fragment shader for white orbit lines with adjustable opacity
             String orbitFragmentShaderCode =
                 "precision mediump float;" +
                         "uniform float uAlpha;" +
+                        "uniform vec3 uColor;" +
+                        "varying float vFade;" +
                         "void main() {" +
-                        "  gl_FragColor = vec4(1.0, 1.0, 1.0, uAlpha);" + // White color with the requested opacity
+                        "  gl_FragColor = vec4(uColor, uAlpha * vFade);" + // The requested opacity, fading with distance
                         "}";
 
         int orbitVertexShader = loadShader(GLES32.GL_VERTEX_SHADER, orbitVertexShaderCode);
@@ -716,6 +807,10 @@ public class Renderer implements GLSurfaceView.Renderer {
         orbitPositionHandler = GLES32.glGetAttribLocation(orbitProgram, "aPosition");
         orbitMatrixHandler = GLES32.glGetUniformLocation(orbitProgram, "uMVPMatrix");
         orbitAlphaHandler = GLES32.glGetUniformLocation(orbitProgram, "uAlpha");
+        orbitOffsetHandler = GLES32.glGetUniformLocation(orbitProgram, "uOffset");
+        orbitFadeHandler = GLES32.glGetUniformLocation(orbitProgram, "uFadeDistance");
+        orbitColorHandler = GLES32.glGetUniformLocation(orbitProgram, "uColor");
+        orbitFocusHandler = GLES32.glGetUniformLocation(orbitProgram, "uFocus");
 
         // The orbit vertices are rewritten every frame, relative to the camera
         ByteBuffer bb = ByteBuffer.allocateDirect(ORBIT_SEGMENTS * 3 * 4);
@@ -761,15 +856,13 @@ public class Renderer implements GLSurfaceView.Renderer {
                     scratchPosition[axis] += bodyPositions[SolarSystemData.EARTH][axis];
                 }
             } else if (body >= SolarSystemData.MOON_FIRST) {
-                // A major moon's orbit is a circle around its planet
+                // A moon's orbit is a circle around its planet
                 int moon = body - SolarSystemData.MOON_FIRST;
                 double[] parent = bodyPositions[SolarSystemData.MOON_PARENT[moon]];
-                double distance = SolarSystemData.MOON_DISTANCE_KM[moon] / SolarSystemData.KM_PER_UNIT;
-                double tilt = Math.toRadians(planetTiltDegrees(SolarSystemData.MOON_PARENT[moon]));
-                double flatX = distance * Math.cos(angle);
-                scratchPosition[0] = parent[0] + flatX * Math.cos(tilt);
-                scratchPosition[1] = parent[1] + flatX * Math.sin(tilt);
-                scratchPosition[2] = parent[2] - distance * Math.sin(angle);
+                SolarSystemData.moonOrbitOffset(moon, angle, scratchOffset);
+                for (int axis = 0; axis < 3; axis++) {
+                    scratchPosition[axis] = parent[axis] + scratchOffset[axis];
+                }
             } else {
                 SolarSystemData.orbitPoint(body, julianDate, angle, scratchPosition);
                 if (body == SolarSystemData.EARTH) {
@@ -787,20 +880,10 @@ public class Renderer implements GLSurfaceView.Renderer {
         orbitBuffer.position(0);
     }
 
-    // Get the tilt of a planet's equator in degrees, which its moons' orbits follow
-    private static double planetTiltDegrees(int planet) {
-        return switch (planet) {
-            case SolarSystemData.MARS -> 25.19;
-            case SolarSystemData.JUPITER -> 3.13;
-            case SolarSystemData.SATURN -> 26.73;
-            default -> 0.0;
-        };
-    }
-
     // Draw orbit paths for the selected object, or all planets in the Solar System view
     private void drawOrbitPaths() {
         // Sun (cameraTarget == 0) has no orbit - it's at the center
-        if (!layerOrbits || cameraTarget == SolarSystemData.SUN) return;
+        if (orbitVisibility <= 0.001f || cameraTarget == SolarSystemData.SUN) return;
 
         GLES32.glUseProgram(orbitProgram);
         GLES32.glDisable(GLES32.GL_DEPTH_TEST); // Draw orbits on top
@@ -810,26 +893,34 @@ public class Renderer implements GLSurfaceView.Renderer {
         if (cameraTarget == SolarSystemData.SOLAR_SYSTEM) {
             // Thin faint orbit lines for every planet
             GLES32.glLineWidth(1.0f);
-            GLES32.glUniform1f(orbitAlphaHandler, SYSTEM_ORBIT_ALPHA);
+            GLES32.glUniform1f(orbitFadeHandler, 0.0f);
             for (int body = SolarSystemData.MERCURY; body <= SolarSystemData.NEPTUNE; body++) {
                 if (body != SolarSystemData.MOON) {
-                    drawOrbit(body);
+                    drawOrbit(body, SYSTEM_ORBIT_ALPHA);
                 }
             }
         } else if (moonsViewPlanet != NO_BODY) {
             // The moons view shows the orbits of the framed moons
             GLES32.glLineWidth(1.0f);
-            GLES32.glUniform1f(orbitAlphaHandler, SYSTEM_ORBIT_ALPHA);
+            GLES32.glUniform1f(orbitFadeHandler, 0.0f);
             for (int moon = 0; moon < SolarSystemData.MOON_COUNT; moon++) {
-                if (SolarSystemData.MOON_PARENT[moon] == moonsViewPlanet) {
-                    drawOrbit(SolarSystemData.MOON_FIRST + moon);
+                if (SolarSystemData.MOON_PARENT[moon] == moonsViewPlanet && SolarSystemData.MOONS[moon].framed) {
+                    drawOrbit(SolarSystemData.MOON_FIRST + moon, SYSTEM_ORBIT_ALPHA);
                 }
             }
         } else {
             // The Moon shows its orbit around Earth, planets show their orbit around the Sun
+            // The line fades with distance from the camera. Seen from close to the body the rest of the orbit flattens into a
+            // horizon line, which would otherwise look like a broken corner
             GLES32.glLineWidth(2.0f);
-            GLES32.glUniform1f(orbitAlphaHandler, SELECTED_ORBIT_ALPHA);
-            drawOrbit(cameraTarget);
+            double[] focus = bodyPositions[cameraTarget];
+            double dx = focus[0] - cameraEyePosition[0];
+            double dy = focus[1] - cameraEyePosition[1];
+            double dz = focus[2] - cameraEyePosition[2];
+            double focusDistance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            GLES32.glUniform1f(orbitFadeHandler, (float) (focusDistance * ORBIT_FADE_DISTANCES));
+            GLES32.glUniform3f(orbitFocusHandler, (float) dx, (float) dy, (float) dz);
+            drawOrbit(cameraTarget, SELECTED_ORBIT_ALPHA);
         }
 
         GLES32.glDisableVertexAttribArray(orbitPositionHandler);
@@ -837,9 +928,30 @@ public class Renderer implements GLSurfaceView.Renderer {
     }
 
     // Draw the orbit line of one body
-    private void drawOrbit(int body) {
+    private void drawOrbit(int body, float baseAlpha) {
         fillOrbitBuffer(body);
+        float alpha = baseAlpha * orbitVisibility;
         GLES32.glVertexAttribPointer(orbitPositionHandler, 3, GLES32.GL_FLOAT, false, 0, orbitBuffer);
+
+        // A soft glow: the line is redrawn faintly with small screen offsets in rings around its true position
+        float pixelScale = surfaceWidth / 1080.0f;
+        float glowScale = alpha / SELECTED_ORBIT_ALPHA;
+        GLES32.glUniform3f(orbitColorHandler, 0.6f, 0.8f, 1.0f);
+        for (float[] ring : ORBIT_GLOW_RINGS) {
+            GLES32.glUniform1f(orbitAlphaHandler, ring[1] * glowScale);
+            for (int direction = 0; direction < ORBIT_GLOW_DIRECTIONS; direction++) {
+                double angle = 2.0 * Math.PI * direction / ORBIT_GLOW_DIRECTIONS;
+                float offsetX = (float) (Math.cos(angle) * ring[0] * pixelScale * 2.0 / surfaceWidth);
+                float offsetY = (float) (Math.sin(angle) * ring[0] * pixelScale * 2.0 / surfaceHeight);
+                GLES32.glUniform2f(orbitOffsetHandler, offsetX, offsetY);
+                GLES32.glDrawArrays(GLES32.GL_LINE_LOOP, 0, ORBIT_SEGMENTS);
+            }
+        }
+
+        // The crisp line itself on top
+        GLES32.glUniform3f(orbitColorHandler, 1.0f, 1.0f, 1.0f);
+        GLES32.glUniform2f(orbitOffsetHandler, 0.0f, 0.0f);
+        GLES32.glUniform1f(orbitAlphaHandler, alpha);
         GLES32.glDrawArrays(GLES32.GL_LINE_LOOP, 0, ORBIT_SEGMENTS);
     }
 
@@ -1249,26 +1361,45 @@ public class Renderer implements GLSurfaceView.Renderer {
         drawShell(venusRadius * venusHazeScale, VENUS_HAZE_COLOR, 1.0f);
     }
 
-    // Draw one major moon: a tinted copy of the Moon texture, lumpy for the small irregular moons
+    // Draw one moon with its own texture, its real shape (long along the line to its planet, lumpy for the small irregular moons)
     private void drawMajorMoon(int moon) {
+        MoonCatalog.Moon info = SolarSystemData.MOONS[moon];
         int target = SolarSystemData.MOON_FIRST + moon;
         setRelativePosition(target);
         float radius = (float) SolarSystemData.radiusUnits(target);
+
+        // A moon smaller than a pixel is not drawn, and one that is small keeps a plain color instead of loading its texture
+        float distance = (float) Math.sqrt(relativePosition[0] * relativePosition[0] + relativePosition[1] * relativePosition[1]
+                + relativePosition[2] * relativePosition[2]);
+        float pixelRadius = radius / Math.max(distance, 1.0e-6f) * (surfaceHeight / 2.0f) / (float) Math.tan(Math.toRadians(fieldOfView / 2.0));
+        if (pixelRadius < MOON_MIN_DRAW_PIXELS && cameraTarget != target) return;
+
+        // The model is the shape scaled in its own axes, then turned so its long axis points at the planet, then moved
         Matrix.setIdentityM(modelMatrix, 0);
         Matrix.translateM(modelMatrix, 0, relativePosition[0], relativePosition[1], relativePosition[2]);
-        Matrix.scaleM(modelMatrix, 0, radius, radius, radius);
         setLockedRotation(target, SolarSystemData.MOON_PARENT[moon]);
         Matrix.multiplyMM(scratchMatrix, 0, modelMatrix, 0, rotationMatrix, 0);
+        System.arraycopy(scratchMatrix, 0, moonNormalMatrix, 0, 16);
+        Matrix.scaleM(scratchMatrix, 0, radius * info.shapeX, radius * info.shapeY, radius * info.shapeZ);
+        // The lighting needs the opposite scale, so the surface of a stretched moon is shaded as the stretched surface it is
+        Matrix.scaleM(moonNormalMatrix, 0, radius / info.shapeX, radius / info.shapeY, radius / info.shapeZ);
         Matrix.multiplyMM(mvpMatrix, 0, viewProjMatrix, 0, scratchMatrix, 0);
         updateLightDirection(target);
 
-        int color = SolarSystemData.MOON_TINT[moon];
-        tintColor[0] = ((color >> 16) & 0xFF) / 255.0f;
-        tintColor[1] = ((color >> 8) & 0xFF) / 255.0f;
-        tintColor[2] = (color & 0xFF) / 255.0f;
-        boolean titan = SolarSystemData.MOON_PARENT[moon] == SolarSystemData.SATURN;
-        sphere.drawPlanet(bodyTextures[SolarSystemData.MOON], mvpMatrix, scratchMatrix, lightDirection, lightColor,
-                tintColor, TITAN_RIM_COLOR, titan ? 1.4f : 0.0f, moon >= 5);
+        int texture = getMoonTexture(moon, pixelRadius);
+        if (texture == 0) {
+            // Not loaded yet: the average color of the moon on one white pixel
+            texture = moonPlaceholderTexture;
+            tintColor[0] = ((info.tint >> 16) & 0xFF) / 255.0f;
+            tintColor[1] = ((info.tint >> 8) & 0xFF) / 255.0f;
+            tintColor[2] = (info.tint & 0xFF) / 255.0f;
+        } else {
+            tintColor[0] = 1.0f;
+            tintColor[1] = 1.0f;
+            tintColor[2] = 1.0f;
+        }
+        sphere.drawPlanet(texture, mvpMatrix, moonNormalMatrix, lightDirection, lightColor,
+                tintColor, TITAN_RIM_COLOR, info.rim ? 1.4f : 0.0f, info.lumpy);
     }
 
     // Draw Saturn's rings around its current position with the proper tilt

@@ -18,8 +18,8 @@ public final class SolarSystemData {
     public static final int BODY_COUNT = 10; // Number of bodies
     public static final int SOLAR_SYSTEM = 10; // Index of the Solar System view, a camera target that is not a body
     public static final int MOON_FIRST = 11; // Index of the first major moon, moons are camera targets reached by tapping
-    public static final int MOON_COUNT = 7; // Number of major moons: Io, Europa, Ganymede, Callisto, Titan, Phobos, Deimos
-    public static final int ALL_TARGET_COUNT = 18; // Number of camera targets including the major moons
+    public static final int MOON_COUNT = 58; // Number of moons of Mars, Jupiter, Saturn, Uranus and Neptune, listed in MoonCatalog
+    public static final int ALL_TARGET_COUNT = 69; // Number of camera targets including the moons
 
     // Static constants - Units and time
     public static final double KM_PER_UNIT = 1000.0; // One render unit is 1000 km
@@ -36,13 +36,27 @@ public final class SolarSystemData {
     public static final double MOON_INCLINATION_DEGREES = 5.145; // Tilt of the Moon's orbit relative to the ecliptic
     public static final double EARTH_TO_BARYCENTER = 0.0121505; // Fraction of the Moon's offset that Earth wobbles around the barycenter
 
-    // Static constants - Major moons (index 0 to 6 is Io, Europa, Ganymede, Callisto, Titan, Phobos, Deimos)
-    public static final int[] MOON_PARENT = {JUPITER, JUPITER, JUPITER, JUPITER, SATURN, MARS, MARS}; // Planet each moon orbits
-    public static final double[] MOON_RADIUS_KM = {1821.6, 1560.8, 2631.2, 2410.3, 2574.7, 11.267, 6.2}; // Mean radius of each moon
-    public static final double[] MOON_DISTANCE_KM = {421800.0, 671100.0, 1070400.0, 1882700.0, 1221870.0, 9376.0, 23463.0}; // Distance of each moon from its planet
-    public static final double[] MOON_PERIOD_DAYS = {1.769138, 3.551181, 7.154553, 16.689018, 15.945421, 0.31891, 1.2624}; // Orbital period of each moon
-    public static final double[] MOON_PHASE_DEGREES = {40.0, 200.0, 300.0, 120.0, 250.0, 60.0, 330.0}; // Starting angle of each moon in its orbit at J2000 (illustrative, the arrangement is not tied to the real date)
-    public static final int[] MOON_TINT = {0xFFFFD27A, 0xFFF2E6D8, 0xFFB9ADA0, 0xFF8A7D72, 0xFFE0A04A, 0xFFB0A599, 0xFF9C9288}; // Color each moon texture is tinted with
+    // Static constants - Moons (the details of every moon are in MoonCatalog, in the same order as these arrays)
+    public static final MoonCatalog.Moon[] MOONS = MoonCatalog.ALL; // Every moon
+    public static final int[] MOON_PARENT = new int[MOON_COUNT]; // Planet each moon orbits
+    public static final double[] MOON_RADIUS_KM = new double[MOON_COUNT]; // Mean radius of each moon
+    public static final double[] MOON_DISTANCE_KM = new double[MOON_COUNT]; // Distance of each moon from its planet
+    public static final double[] MOON_PERIOD_DAYS = new double[MOON_COUNT]; // Orbital period of each moon, negative when it orbits backwards
+    public static final double[] MOON_PHASE_DEGREES = new double[MOON_COUNT]; // Starting angle of each moon in its orbit at J2000 (illustrative, the arrangement is not tied to the real date)
+
+    static {
+        if (MOONS.length != MOON_COUNT) {
+            throw new IllegalStateException("MOON_COUNT does not match MoonCatalog: " + MOONS.length);
+        }
+        for (int moon = 0; moon < MOON_COUNT; moon++) {
+            MOON_PARENT[moon] = MOONS[moon].parent;
+            MOON_RADIUS_KM[moon] = MOONS[moon].radiusKm;
+            MOON_DISTANCE_KM[moon] = MOONS[moon].distanceKm;
+            MOON_PERIOD_DAYS[moon] = MOONS[moon].periodDays;
+            MOON_PHASE_DEGREES[moon] = MOONS[moon].phaseDegrees;
+        }
+    }
+
     private static final double[] PLANET_TILT_DEGREES = {0.0, 0.0, 0.0, 0.0, 0.0, 25.19, 3.13, 26.73, 0.0, 0.0}; // Tilt of each planet's equator, which the orbits of its moons follow
 
     // Static constants - Halley's Comet (bundled orbit)
@@ -127,13 +141,30 @@ public final class SolarSystemData {
         return count;
     }
 
-    // Get the distance in render units of the farthest major moon of a planet
+    // Get the distance in render units of the farthest moon of a planet that the moons view frames (the far irregular moons are left out)
     public static double farthestMoonUnits(int planet) {
         double farthest = 0.0;
         for (int moon = 0; moon < MOON_COUNT; moon++) {
-            if (MOON_PARENT[moon] == planet) farthest = Math.max(farthest, MOON_DISTANCE_KM[moon] / KM_PER_UNIT);
+            if (MOON_PARENT[moon] == planet && MOONS[moon].framed) farthest = Math.max(farthest, MOON_DISTANCE_KM[moon] / KM_PER_UNIT);
         }
         return farthest;
+    }
+
+    // Get a point of the circular orbit of a moon relative to its planet, from the angle along the orbit (radians), in render units
+    public static void moonOrbitOffset(int moon, double angle, double[] out) {
+        double distance = MOON_DISTANCE_KM[moon] / KM_PER_UNIT;
+        double along = distance * Math.cos(angle);
+        double across = distance * Math.sin(angle);
+
+        // Tilt the orbit plane around the x axis, then tilt everything with the equator of the planet around the z axis
+        double planeTilt = Math.toRadians(MOONS[moon].tiltDegrees);
+        double x = along;
+        double y = across * Math.sin(planeTilt);
+        double z = -across * Math.cos(planeTilt);
+        double tilt = Math.toRadians(PLANET_TILT_DEGREES[MOON_PARENT[moon]]);
+        out[0] = x * Math.cos(tilt) - y * Math.sin(tilt);
+        out[1] = x * Math.sin(tilt) + y * Math.cos(tilt);
+        out[2] = z;
     }
 
     // Get the heliocentric position of a major moon (a target index from MOON_FIRST) at a Julian date in render units
@@ -142,16 +173,14 @@ public final class SolarSystemData {
         int parent = MOON_PARENT[moon];
         position(parent, julianDate, out);
 
-        // Circular orbit in the equator plane of the planet
-        double angle = Math.toRadians(MOON_PHASE_DEGREES[moon] + 360.0 * (julianDate - J2000) / MOON_PERIOD_DAYS[moon]);
-        double distance = MOON_DISTANCE_KM[moon] / KM_PER_UNIT;
-        double tilt = Math.toRadians(PLANET_TILT_DEGREES[parent]);
-        double flatX = distance * Math.cos(angle);
-        double flatZ = -distance * Math.sin(angle);
-        out[0] += flatX * Math.cos(tilt);
-        out[1] += flatX * Math.sin(tilt);
-        out[2] += flatZ;
+        // Circular orbit around the planet, backwards for a negative period
+        moonOrbitOffset(moon, majorMoonAngle(moonTarget, julianDate), moonOffsetScratch);
+        out[0] += moonOffsetScratch[0];
+        out[1] += moonOffsetScratch[1];
+        out[2] += moonOffsetScratch[2];
     }
+
+    private static final double[] moonOffsetScratch = new double[3]; // Reusable offset of a moon from its planet (only used on the render thread)
 
     // Get the heliocentric position of Halley's Comet at a Julian date in render units
     public static void cometPosition(double julianDate, double[] out) {

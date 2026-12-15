@@ -960,18 +960,29 @@ public class MainActivity extends ComponentActivity {
         }
     }
 
-    // Build one chip per moon of the planet, tapping a chip flies to that moon
+    // Build one chip per moon of the planet, closest moon first, tapping a chip flies to that moon
     private void buildMoonChips(int planet) {
         moonChips.removeAllViews();
         moonChipViews.clear();
         float density = getResources().getDisplayMetrics().density;
+        java.util.List<Integer> moons = new java.util.ArrayList<>();
         for (int moon = 0; moon < SolarSystemData.MOON_COUNT; moon++) {
-            if (SolarSystemData.MOON_PARENT[moon] != planet) continue;
+            if (SolarSystemData.MOON_PARENT[moon] == planet) moons.add(moon);
+        }
+        moons.sort(java.util.Comparator.comparingDouble(moon -> SolarSystemData.MOON_DISTANCE_KM[moon]));
+
+        // A few moons share the width, many moons keep their own width and the row scrolls
+        boolean scrolling = moons.size() > 5;
+        for (int moon : moons) {
             int target = SolarSystemData.MOON_FIRST + moon;
             TextView chip = createSegment(PlanetData.MOON_NAME_RESOURCES[moon]);
             chip.setTextSize(14);
             chip.setTag(target);
             chip.setOnClickListener(v -> glSurfaceView.queueEvent(() -> renderer.flyTo(target)));
+            if (scrolling) {
+                chip.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (48 * density)));
+                chip.setPadding((int) (16 * density), 0, (int) (16 * density), 0);
+            }
             LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) chip.getLayoutParams();
             params.setMargins((int) (3 * density), 0, (int) (3 * density), 0);
             moonChips.addView(chip);
@@ -1144,7 +1155,11 @@ public class MainActivity extends ComponentActivity {
         addInfoRow(getString(R.string.label_diameter), data.diameter, factsLayout, boxBackground);
         addInfoRow(getString(R.string.label_mass), data.mass, factsLayout, boxBackground);
         addInfoRow(getString(R.string.label_rotation_period), data.rotationPeriod, factsLayout, boxBackground);
-        addInfoRow(getString(R.string.label_number_of_moons), data.numberOfMoons, factsLayout, boxBackground);
+        // A moon has no moons of its own, so the row only belongs to the Sun and the planets
+        boolean isMoon = target == SolarSystemData.MOON || target >= SolarSystemData.MOON_FIRST;
+        if (!isMoon) {
+            addInfoRow(getString(R.string.label_number_of_moons), data.numberOfMoons, factsLayout, boxBackground);
+        }
 
         // The rest of the details follow the same rows, they stay hidden until the card expands
         infoExtraStart = factsLayout.getChildCount();

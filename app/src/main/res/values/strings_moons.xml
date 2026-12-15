@@ -8,6 +8,57 @@
     <string name="titan_name">Titan</string>
     <string name="phobos_name">Phobos</string>
     <string name="deimos_name">Deimos</string>
+    <string name="metis_name">Metis</string>
+    <string name="adrastea_name">Adrastea</string>
+    <string name="amalthea_name">Amalthea</string>
+    <string name="thebe_name">Thebe</string>
+    <string name="himalia_name">Himalia</string>
+    <string name="elara_name">Elara</string>
+    <string name="pandia_name">Pandia</string>
+    <string name="lysithea_name">Lysithea</string>
+    <string name="leda_name">Leda</string>
+    <string name="dia_name">Dia</string>
+    <string name="carpo_name">Carpo</string>
+    <string name="mneme_name">Mneme</string>
+    <string name="praxidike_name">Praxidike</string>
+    <string name="autonoe_name">Autonoe</string>
+    <string name="callirhoe_name">Callirrhoe</string>
+    <string name="kallichore_name">Kallichore</string>
+    <string name="kalyke_name">Kalyke</string>
+    <string name="carme_name">Carme</string>
+    <string name="pan_name">Pan</string>
+    <string name="daphnis_name">Daphnis</string>
+    <string name="atlas_name">Atlas</string>
+    <string name="prometheus_name">Prometheus</string>
+    <string name="pandora_name">Pandora</string>
+    <string name="epimetheus_name">Epimetheus</string>
+    <string name="janus_name">Janus</string>
+    <string name="mimas_name">Mimas</string>
+    <string name="methone_name">Methone</string>
+    <string name="enceladus_name">Enceladus</string>
+    <string name="tethys_name">Tethys</string>
+    <string name="dione_name">Dione</string>
+    <string name="rhea_name">Rhea</string>
+    <string name="hyperion_name">Hyperion</string>
+    <string name="iapetus_name">Iapetus</string>
+    <string name="kiviuq_name">Kiviuq</string>
+    <string name="albiorix_name">Albiorix</string>
+    <string name="siarnaq_name">Siarnaq</string>
+    <string name="phoebe_name">Phoebe</string>
+    <string name="ymir_name">Ymir</string>
+    <string name="cordelia_name">Cordelia</string>
+    <string name="cressida_name">Cressida</string>
+    <string name="cupid_name">Cupid</string>
+    <string name="puck_name">Puck</string>
+    <string name="miranda_name">Miranda</string>
+    <string name="ariel_name">Ariel</string>
+    <string name="umbriel_name">Umbriel</string>
+    <string name="titania_name">Titania</string>
+    <string name="oberon_name">Oberon</string>
+    <string name="sycorax_name">Sycorax</string>
+    <string name="proteus_name">Proteus</string>
+    <string name="triton_name">Triton</string>
+    <string name="nereid_name">Nereid</string>
 
     <!-- Moon facts: mass, gravity, density, orbital eccentricity, atmospheric composition, average surface temperature,
          surface pressure, albedo, notable surface features, discovery date, discovered by, missions visited -->
@@ -108,5 +159,721 @@
         <item>12 August 1877</item>
         <item>Asaph Hall</item>
         <item>Mariner 9, Viking 1 and 2, Mars Express</item>
+    </string-array>
+
+    <!-- Facts of the other moons: mass, gravity, density, eccentricity, atmosphere, temperature, pressure, albedo, features, discovery date, discoverer, missions -->
+    <string-array name="metis_facts">
+        <item>&#8776;6.2 &#215; 10&#185;&#8310; kg</item>
+        <item>9.0 mm/s&#178; (0.0009&#215; Earth)</item>
+        <item>&#8776;1,489 kg/m&#179; (estimated)</item>
+        <item>0.0002</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~119 K (&#8211;154&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.06</item>
+        <item>Innermost known moon of Jupiter, orbiting inside the main ring</item>
+        <item>1979</item>
+        <item>Stephen Synnott (Voyager 1)</item>
+        <item>Voyager 1 and 2, Galileo, Juno</item>
+    </string-array>
+    <string-array name="adrastea_facts">
+        <item>&#8776;2.3 &#215; 10&#185;&#8309; kg</item>
+        <item>2.3 mm/s&#178; (0.0002&#215; Earth)</item>
+        <item>&#8776;996 kg/m&#179; (estimated)</item>
+        <item>0.0015</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~119 K (&#8211;154&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.10</item>
+        <item>Smallest of the four inner moons, it shepherds the edge of the main ring</item>
+        <item>1979</item>
+        <item>David Jewitt and G. Edward Danielson (Voyager 2)</item>
+        <item>Voyager 1 and 2, Galileo, Juno</item>
+    </string-array>
+    <string-array name="amalthea_facts">
+        <item>2.08 &#215; 10&#185;&#8312; kg</item>
+        <item>0.02 m/s&#178; (0.002&#215; Earth)</item>
+        <item>853 kg/m&#179;</item>
+        <item>0.0032</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~119 K (&#8211;154&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.09</item>
+        <item>Reddish, potato-shaped moon that feeds its own Gossamer ring</item>
+        <item>1892</item>
+        <item>Edward Emerson Barnard</item>
+        <item>Voyager 1 and 2, Galileo, Juno</item>
+    </string-array>
+    <string-array name="thebe_facts">
+        <item>&#8776;7.1 &#215; 10&#185;&#8311; kg</item>
+        <item>0.02 m/s&#178; (0.002&#215; Earth)</item>
+        <item>&#8776;1,415 kg/m&#179; (estimated)</item>
+        <item>0.0175</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~119 K (&#8211;154&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.047</item>
+        <item>Outermost of the inner moons and the source of the Thebe Gossamer ring</item>
+        <item>1979</item>
+        <item>Stephen Synnott (Voyager 1)</item>
+        <item>Voyager 1 and 2, Galileo, Juno</item>
+    </string-array>
+    <string-array name="himalia_facts">
+        <item>&#8776;4.2 &#215; 10&#185;&#8312; kg</item>
+        <item>0.06 m/s&#178; (0.006&#215; Earth)</item>
+        <item>&#8776;2,948 kg/m&#179; (estimated)</item>
+        <item>0.160</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~119 K (&#8211;154&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.04</item>
+        <item>Largest of the irregular moons and leader of the Himalia group</item>
+        <item>1904</item>
+        <item>Charles Dillon Perrine</item>
+        <item>Distant images by Cassini and New Horizons</item>
+    </string-array>
+    <string-array name="elara_facts">
+        <item>&#8776;2.7 &#215; 10&#185;&#8311; kg</item>
+        <item>0.01 m/s&#178; (0.001&#215; Earth)</item>
+        <item>&#8776;1,011 kg/m&#179; (estimated)</item>
+        <item>0.212</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~119 K (&#8211;154&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.04</item>
+        <item>Member of the Himalia group that circles Jupiter in 259 days</item>
+        <item>1905</item>
+        <item>Charles Dillon Perrine</item>
+        <item>None (observed from Earth)</item>
+    </string-array>
+    <string-array name="pandia_facts">
+        <item>&#8776;1.4 &#215; 10&#185;&#179; kg</item>
+        <item>0.4 mm/s&#178; (0.0000&#215; Earth)</item>
+        <item>&#8776;990 kg/m&#179; (estimated)</item>
+        <item>0.178</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~119 K (&#8211;154&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>Unknown</item>
+        <item>Tiny Himalia group moon that was found as late as 2017</item>
+        <item>2017</item>
+        <item>Scott S. Sheppard</item>
+        <item>None (observed from Earth)</item>
+    </string-array>
+    <string-array name="lysithea_facts">
+        <item>&#8776;3.9 &#215; 10&#185;&#8310; kg</item>
+        <item>5.8 mm/s&#178; (0.0006&#215; Earth)</item>
+        <item>&#8776;991 kg/m&#179; (estimated)</item>
+        <item>0.117</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~119 K (&#8211;154&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>Unknown</item>
+        <item>Member of the Himalia group named after a lover of Zeus</item>
+        <item>1938</item>
+        <item>Seth Barnes Nicholson</item>
+        <item>None (observed from Earth)</item>
+    </string-array>
+    <string-array name="leda_facts">
+        <item>&#8776;5.2 &#215; 10&#185;&#8309; kg</item>
+        <item>3.0 mm/s&#178; (0.0003&#215; Earth)</item>
+        <item>&#8776;999 kg/m&#179; (estimated)</item>
+        <item>0.162</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~119 K (&#8211;154&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>Unknown</item>
+        <item>Small Himalia group moon found on photographs in 1974</item>
+        <item>1974</item>
+        <item>Charles T. Kowal</item>
+        <item>None (observed from Earth)</item>
+    </string-array>
+    <string-array name="dia_facts">
+        <item>&#8776;3.4 &#215; 10&#185;&#179; kg</item>
+        <item>0.6 mm/s&#178; (0.0001&#215; Earth)</item>
+        <item>&#8776;1,015 kg/m&#179; (estimated)</item>
+        <item>0.232</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~119 K (&#8211;154&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>Unknown</item>
+        <item>Tiny Himalia group moon that was lost for years and recovered in 2012</item>
+        <item>2000</item>
+        <item>Scott S. Sheppard et al.</item>
+        <item>None (observed from Earth)</item>
+    </string-array>
+    <string-array name="carpo_facts">
+        <item>&#8776;1.4 &#215; 10&#185;&#179; kg</item>
+        <item>0.4 mm/s&#178; (0.0000&#215; Earth)</item>
+        <item>&#8776;990 kg/m&#179; (estimated)</item>
+        <item>0.415</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~119 K (&#8211;154&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>Unknown</item>
+        <item>Prograde moon on a steep, very stretched orbit, alone in its group</item>
+        <item>2003</item>
+        <item>Scott S. Sheppard</item>
+        <item>None (observed from Earth)</item>
+    </string-array>
+    <string-array name="mneme_facts">
+        <item>&#8776;4.2 &#215; 10&#185;&#178; kg</item>
+        <item>0.3 mm/s&#178; (0.0000&#215; Earth)</item>
+        <item>&#8776;1,003 kg/m&#179; (estimated)</item>
+        <item>0.240</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~119 K (&#8211;154&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>Unknown</item>
+        <item>Tiny retrograde moon of the Ananke group</item>
+        <item>2003</item>
+        <item>Brett J. Gladman and Scott S. Sheppard</item>
+        <item>None (observed from Earth)</item>
+    </string-array>
+    <string-array name="praxidike_facts">
+        <item>&#8776;1.8 &#215; 10&#185;&#8308; kg</item>
+        <item>1.0 mm/s&#178; (0.0001&#215; Earth)</item>
+        <item>&#8776;1,002 kg/m&#179; (estimated)</item>
+        <item>0.245</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~119 K (&#8211;154&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>Unknown</item>
+        <item>Retrograde moon of the Ananke group</item>
+        <item>2000</item>
+        <item>Scott S. Sheppard et al.</item>
+        <item>None (observed from Earth)</item>
+    </string-array>
+    <string-array name="autonoe_facts">
+        <item>&#8776;3.4 &#215; 10&#185;&#179; kg</item>
+        <item>0.6 mm/s&#178; (0.0001&#215; Earth)</item>
+        <item>&#8776;1,015 kg/m&#179; (estimated)</item>
+        <item>0.326</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~119 K (&#8211;154&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>Unknown</item>
+        <item>Small retrograde moon of the Pasiphae group</item>
+        <item>2001</item>
+        <item>Scott S. Sheppard et al.</item>
+        <item>None (observed from Earth)</item>
+    </string-array>
+    <string-array name="callirhoe_facts">
+        <item>&#8776;4.6 &#215; 10&#185;&#8308; kg</item>
+        <item>1.3 mm/s&#178; (0.0001&#215; Earth)</item>
+        <item>&#8776;993 kg/m&#179; (estimated)</item>
+        <item>0.290</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~119 K (&#8211;154&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>Unknown</item>
+        <item>Retrograde moon of the Pasiphae group, found by a Spacewatch survey</item>
+        <item>1999</item>
+        <item>Spacewatch (James V. Scotti et al.)</item>
+        <item>None (observed from Earth)</item>
+    </string-array>
+    <string-array name="kallichore_facts">
+        <item>&#8776;2.9 &#215; 10&#185;&#179; kg</item>
+        <item>0.5 mm/s&#178; (0.0001&#215; Earth)</item>
+        <item>&#8776;1,009 kg/m&#179; (estimated)</item>
+        <item>0.253</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~119 K (&#8211;154&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>Unknown</item>
+        <item>Tiny retrograde moon of the Carme group</item>
+        <item>2003</item>
+        <item>Scott S. Sheppard</item>
+        <item>None (observed from Earth)</item>
+    </string-array>
+    <string-array name="kalyke_facts">
+        <item>&#8776;1.7 &#215; 10&#185;&#8308; kg</item>
+        <item>1.0 mm/s&#178; (0.0001&#215; Earth)</item>
+        <item>&#8776;988 kg/m&#179; (estimated)</item>
+        <item>0.261</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~119 K (&#8211;154&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>Unknown</item>
+        <item>Retrograde moon of the Carme group</item>
+        <item>2000</item>
+        <item>Scott S. Sheppard et al.</item>
+        <item>None (observed from Earth)</item>
+    </string-array>
+    <string-array name="carme_facts">
+        <item>&#8776;5.3 &#215; 10&#185;&#8310; kg</item>
+        <item>6.5 mm/s&#178; (0.0007&#215; Earth)</item>
+        <item>&#8776;994 kg/m&#179; (estimated)</item>
+        <item>0.261</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~119 K (&#8211;154&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>Unknown</item>
+        <item>Largest retrograde moon of its group, probably the debris of one impact</item>
+        <item>1938</item>
+        <item>Seth Barnes Nicholson</item>
+        <item>None (observed from Earth)</item>
+    </string-array>
+    <string-array name="pan_facts">
+        <item>4.3 &#215; 10&#185;&#8309; kg</item>
+        <item>1.4 mm/s&#178; (0.0001&#215; Earth)</item>
+        <item>366 kg/m&#179;</item>
+        <item>0.0000</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~88 K (&#8211;185&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.5</item>
+        <item>Walnut-shaped moon that keeps the Encke Gap in the A ring open</item>
+        <item>1990</item>
+        <item>Mark R. Showalter</item>
+        <item>Voyager 1 and 2, Cassini</item>
+    </string-array>
+    <string-array name="daphnis_facts">
+        <item>6.8 &#215; 10&#185;&#179; kg</item>
+        <item>0.3 mm/s&#178; (0.0000&#215; Earth)</item>
+        <item>296 kg/m&#179;</item>
+        <item>0.0000</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~88 K (&#8211;185&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>Unknown</item>
+        <item>Makes waves in the edges of the Keeler Gap in the A ring</item>
+        <item>2005</item>
+        <item>Cassini imaging team</item>
+        <item>Voyager 1 and 2, Cassini</item>
+    </string-array>
+    <string-array name="atlas_facts">
+        <item>5.49 &#215; 10&#185;&#8309; kg</item>
+        <item>1.6 mm/s&#178; (0.0002&#215; Earth)</item>
+        <item>381 kg/m&#179;</item>
+        <item>0.0012</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~88 K (&#8211;185&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.4</item>
+        <item>Flying-saucer-shaped moon at the sharp outer edge of the A ring</item>
+        <item>1980</item>
+        <item>Richard J. Terrile (Voyager 1)</item>
+        <item>Voyager 1 and 2, Cassini</item>
+    </string-array>
+    <string-array name="prometheus_facts">
+        <item>1.597 &#215; 10&#185;&#8311; kg</item>
+        <item>5.7 mm/s&#178; (0.0006&#215; Earth)</item>
+        <item>476 kg/m&#179;</item>
+        <item>0.0022</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~88 K (&#8211;185&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.5</item>
+        <item>Shepherd moon that pulls strands out of the inner edge of the F ring</item>
+        <item>1980</item>
+        <item>Stewart A. Collins et al. (Voyager 1)</item>
+        <item>Voyager 1 and 2, Cassini</item>
+    </string-array>
+    <string-array name="pandora_facts">
+        <item>1.357 &#215; 10&#185;&#8311; kg</item>
+        <item>5.5 mm/s&#178; (0.0006&#215; Earth)</item>
+        <item>481 kg/m&#179;</item>
+        <item>0.0042</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~88 K (&#8211;185&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.6</item>
+        <item>Shepherd moon of the outer edge of the F ring</item>
+        <item>1980</item>
+        <item>Stewart A. Collins et al. (Voyager 1)</item>
+        <item>Voyager 1 and 2, Cassini</item>
+    </string-array>
+    <string-array name="epimetheus_facts">
+        <item>5.256 &#215; 10&#185;&#8311; kg</item>
+        <item>0.01 m/s&#178; (0.001&#215; Earth)</item>
+        <item>640 kg/m&#179;</item>
+        <item>0.0098</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~88 K (&#8211;185&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.73</item>
+        <item>Swaps orbits with Janus every four years, so the two never meet</item>
+        <item>1966</item>
+        <item>Richard L. Walker, John W. Fountain and Stephen M. Larson</item>
+        <item>Voyager 1 and 2, Cassini</item>
+    </string-array>
+    <string-array name="janus_facts">
+        <item>1.894 &#215; 10&#185;&#8312; kg</item>
+        <item>0.02 m/s&#178; (0.002&#215; Earth)</item>
+        <item>631 kg/m&#179;</item>
+        <item>0.0068</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~88 K (&#8211;185&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.71</item>
+        <item>Swaps orbits with Epimetheus every four years, so the two never meet</item>
+        <item>1966</item>
+        <item>Audouin Dollfus</item>
+        <item>Voyager 1 and 2, Cassini</item>
+    </string-array>
+    <string-array name="mimas_facts">
+        <item>3.751 &#215; 10&#185;&#8313; kg</item>
+        <item>0.06 m/s&#178; (0.006&#215; Earth)</item>
+        <item>1,150 kg/m&#179;</item>
+        <item>0.0196</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~88 K (&#8211;185&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.96</item>
+        <item>The giant Herschel crater makes it look like the Death Star</item>
+        <item>1789</item>
+        <item>William Herschel</item>
+        <item>Voyager 1 and 2, Cassini</item>
+    </string-array>
+    <string-array name="methone_facts">
+        <item>3.92 &#215; 10&#185;&#178; kg</item>
+        <item>0.1 mm/s&#178; (0.0000&#215; Earth)</item>
+        <item>307 kg/m&#179;</item>
+        <item>0.0001</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~88 K (&#8211;185&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>Unknown</item>
+        <item>Tiny egg-shaped moon with an almost perfectly smooth surface</item>
+        <item>2004</item>
+        <item>Cassini imaging team</item>
+        <item>Voyager 1 and 2, Cassini</item>
+    </string-array>
+    <string-array name="enceladus_facts">
+        <item>1.08 &#215; 10&#178;&#8304; kg</item>
+        <item>0.11 m/s&#178; (0.012&#215; Earth)</item>
+        <item>1,610 kg/m&#179;</item>
+        <item>0.0047</item>
+        <item>Very thin water vapor from the south polar jets</item>
+        <item>~88 K (&#8211;185&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>1.38</item>
+        <item>Jets of water ice spray from cracks at the south pole and feed the E ring</item>
+        <item>1789</item>
+        <item>William Herschel</item>
+        <item>Voyager 1 and 2, Cassini</item>
+    </string-array>
+    <string-array name="tethys_facts">
+        <item>6.175 &#215; 10&#178;&#8304; kg</item>
+        <item>0.15 m/s&#178; (0.015&#215; Earth)</item>
+        <item>984 kg/m&#179;</item>
+        <item>0.0001</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~88 K (&#8211;185&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.8</item>
+        <item>Almost pure water ice, with the huge Odysseus crater and the Ithaca Chasma canyon</item>
+        <item>1684</item>
+        <item>Giovanni Domenico Cassini</item>
+        <item>Voyager 1 and 2, Cassini</item>
+    </string-array>
+    <string-array name="dione_facts">
+        <item>1.096 &#215; 10&#178;&#185; kg</item>
+        <item>0.23 m/s&#178; (0.024&#215; Earth)</item>
+        <item>1,478 kg/m&#179;</item>
+        <item>0.0022</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~88 K (&#8211;185&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.998</item>
+        <item>Bright ice cliffs and a very thin oxygen exosphere</item>
+        <item>1684</item>
+        <item>Giovanni Domenico Cassini</item>
+        <item>Voyager 1 and 2, Cassini</item>
+    </string-array>
+    <string-array name="rhea_facts">
+        <item>2.307 &#215; 10&#178;&#185; kg</item>
+        <item>0.26 m/s&#178; (0.027&#215; Earth)</item>
+        <item>1,236 kg/m&#179;</item>
+        <item>0.0013</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~88 K (&#8211;185&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.95</item>
+        <item>Second-largest moon of Saturn, an icy world covered in craters</item>
+        <item>1672</item>
+        <item>Giovanni Domenico Cassini</item>
+        <item>Voyager 1 and 2, Cassini</item>
+    </string-array>
+    <string-array name="hyperion_facts">
+        <item>5.551 &#215; 10&#185;&#8312; kg</item>
+        <item>0.02 m/s&#178; (0.002&#215; Earth)</item>
+        <item>539 kg/m&#179;</item>
+        <item>0.1042</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~88 K (&#8211;185&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.3</item>
+        <item>Sponge-like moon that tumbles chaotically as it orbits</item>
+        <item>1848</item>
+        <item>William Cranch Bond, George Phillips Bond and William Lassell</item>
+        <item>Voyager 1 and 2, Cassini</item>
+    </string-array>
+    <string-array name="iapetus_facts">
+        <item>1.806 &#215; 10&#178;&#185; kg</item>
+        <item>0.22 m/s&#178; (0.023&#215; Earth)</item>
+        <item>1,089 kg/m&#179;</item>
+        <item>0.0276</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~88 K (&#8211;185&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.05</item>
+        <item>One side is dark as coal and the other bright as snow, with a ridge along the equator</item>
+        <item>1671</item>
+        <item>Giovanni Domenico Cassini</item>
+        <item>Voyager 1 and 2, Cassini</item>
+    </string-array>
+    <string-array name="kiviuq_facts">
+        <item>&#8776;3.6 &#215; 10&#185;&#8309; kg</item>
+        <item>3.3 mm/s&#178; (0.0003&#215; Earth)</item>
+        <item>&#8776;1,399 kg/m&#179; (estimated)</item>
+        <item>0.275</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~88 K (&#8211;185&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>Unknown</item>
+        <item>Prograde moon of the Inuit group, possibly two bodies stuck together</item>
+        <item>2000</item>
+        <item>Brett J. Gladman et al.</item>
+        <item>None (observed from Earth)</item>
+    </string-array>
+    <string-array name="albiorix_facts">
+        <item>&#8776;1.2 &#215; 10&#185;&#8310; kg</item>
+        <item>3.9 mm/s&#178; (0.0004&#215; Earth)</item>
+        <item>&#8776;980 kg/m&#179; (estimated)</item>
+        <item>0.482</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~88 K (&#8211;185&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>Unknown</item>
+        <item>Largest moon of the Gallic group, on a very stretched orbit</item>
+        <item>2000</item>
+        <item>Matthew J. Holman et al.</item>
+        <item>None (observed from Earth)</item>
+    </string-array>
+    <string-array name="siarnaq_facts">
+        <item>&#8776;3.2 &#215; 10&#185;&#8310; kg</item>
+        <item>5.5 mm/s&#178; (0.0006&#215; Earth)</item>
+        <item>&#8776;1,007 kg/m&#179; (estimated)</item>
+        <item>0.308</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~88 K (&#8211;185&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>Unknown</item>
+        <item>Largest moon of the Inuit group</item>
+        <item>2000</item>
+        <item>Brett J. Gladman et al.</item>
+        <item>None (observed from Earth)</item>
+    </string-array>
+    <string-array name="phoebe_facts">
+        <item>8.312 &#215; 10&#185;&#8312; kg</item>
+        <item>0.05 m/s&#178; (0.005&#215; Earth)</item>
+        <item>1,643 kg/m&#179;</item>
+        <item>0.164</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~88 K (&#8211;185&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.08</item>
+        <item>Retrograde captured moon whose dust forms the huge, dark Phoebe ring</item>
+        <item>1899</item>
+        <item>William Henry Pickering</item>
+        <item>Voyager 2, Cassini (close flyby in 2004)</item>
+    </string-array>
+    <string-array name="ymir_facts">
+        <item>&#8776;5.6 &#215; 10&#185;&#8309; kg</item>
+        <item>4.1 mm/s&#178; (0.0004&#215; Earth)</item>
+        <item>&#8776;1,559 kg/m&#179; (estimated)</item>
+        <item>0.338</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~88 K (&#8211;185&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>Unknown</item>
+        <item>Retrograde moon of the Norse group, one of the farthest from Saturn</item>
+        <item>2000</item>
+        <item>Brett J. Gladman et al.</item>
+        <item>None (observed from Earth)</item>
+    </string-array>
+    <string-array name="cordelia_facts">
+        <item>6.08 &#215; 10&#185;&#8310; kg</item>
+        <item>0.01 m/s&#178; (0.001&#215; Earth)</item>
+        <item>1,870 kg/m&#179;</item>
+        <item>0.0003</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~62 K (&#8211;211&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.08</item>
+        <item>Innermost known moon of Uranus and the inner shepherd of the epsilon ring</item>
+        <item>1986</item>
+        <item>Richard J. Terrile (Voyager 2)</item>
+        <item>Voyager 2</item>
+    </string-array>
+    <string-array name="cressida_facts">
+        <item>1.839 &#215; 10&#185;&#8311; kg</item>
+        <item>7.9 mm/s&#178; (0.0008&#215; Earth)</item>
+        <item>712 kg/m&#179;</item>
+        <item>0.0004</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~62 K (&#8211;211&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.08</item>
+        <item>Dark inner moon that may collide with Desdemona within a million years</item>
+        <item>1986</item>
+        <item>Stephen P. Synnott (Voyager 2)</item>
+        <item>Voyager 2</item>
+    </string-array>
+    <string-array name="cupid_facts">
+        <item>&#8776;3 &#215; 10&#185;&#8309; kg</item>
+        <item>2.5 mm/s&#178; (0.0003&#215; Earth)</item>
+        <item>&#8776;1,016 kg/m&#179; (estimated)</item>
+        <item>0.0013</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~62 K (&#8211;211&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>Unknown</item>
+        <item>Small inner moon found in Hubble images</item>
+        <item>2003</item>
+        <item>Mark R. Showalter and Jack J. Lissauer</item>
+        <item>None (found in Hubble images)</item>
+    </string-array>
+    <string-array name="puck_facts">
+        <item>&#8776;2.2 &#215; 10&#185;&#8312; kg</item>
+        <item>0.02 m/s&#178; (0.002&#215; Earth)</item>
+        <item>&#8776;988 kg/m&#179; (estimated)</item>
+        <item>0.0001</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~62 K (&#8211;211&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.11</item>
+        <item>Largest of the inner moons and the only one imaged in detail by Voyager 2</item>
+        <item>1985</item>
+        <item>Stephen P. Synnott (Voyager 2)</item>
+        <item>Voyager 2</item>
+    </string-array>
+    <string-array name="miranda_facts">
+        <item>6.16 &#215; 10&#185;&#8313; kg</item>
+        <item>0.07 m/s&#178; (0.008&#215; Earth)</item>
+        <item>1,122 kg/m&#179;</item>
+        <item>0.0013</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~62 K (&#8211;211&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.32</item>
+        <item>Patchwork surface of coronae and the 20 km high cliff Verona Rupes</item>
+        <item>1948</item>
+        <item>Gerard P. Kuiper</item>
+        <item>Voyager 2</item>
+    </string-array>
+    <string-array name="ariel_facts">
+        <item>1.25 &#215; 10&#178;&#185; kg</item>
+        <item>0.25 m/s&#178; (0.025&#215; Earth)</item>
+        <item>1,538 kg/m&#179;</item>
+        <item>0.0012</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~62 K (&#8211;211&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.53</item>
+        <item>Bright icy moon with a young, canyon-cut surface and few large craters</item>
+        <item>1851</item>
+        <item>William Lassell</item>
+        <item>Voyager 2</item>
+    </string-array>
+    <string-array name="umbriel_facts">
+        <item>1.28 &#215; 10&#178;&#185; kg</item>
+        <item>0.25 m/s&#178; (0.026&#215; Earth)</item>
+        <item>1,547 kg/m&#179;</item>
+        <item>0.0039</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~62 K (&#8211;211&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.26</item>
+        <item>Dark, old surface with a bright ring-shaped feature inside the crater Wunda</item>
+        <item>1851</item>
+        <item>William Lassell</item>
+        <item>Voyager 2</item>
+    </string-array>
+    <string-array name="titania_facts">
+        <item>3.338 &#215; 10&#178;&#185; kg</item>
+        <item>0.36 m/s&#178; (0.037&#215; Earth)</item>
+        <item>1,626 kg/m&#179;</item>
+        <item>0.0011</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~62 K (&#8211;211&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.35</item>
+        <item>Largest moon of Uranus, with huge canyons and long scarps</item>
+        <item>1787</item>
+        <item>William Herschel</item>
+        <item>Voyager 2</item>
+    </string-array>
+    <string-array name="oberon_facts">
+        <item>3.21 &#215; 10&#178;&#185; kg</item>
+        <item>0.37 m/s&#178; (0.038&#215; Earth)</item>
+        <item>1,736 kg/m&#179;</item>
+        <item>0.0014</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~62 K (&#8211;211&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.31</item>
+        <item>Old, heavily cratered surface with dark material on the crater floors</item>
+        <item>1787</item>
+        <item>William Herschel</item>
+        <item>Voyager 2</item>
+    </string-array>
+    <string-array name="sycorax_facts">
+        <item>&#8776;2 &#215; 10&#185;&#8312; kg</item>
+        <item>0.02 m/s&#178; (0.002&#215; Earth)</item>
+        <item>&#8776;987 kg/m&#179; (estimated)</item>
+        <item>0.520</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~62 K (&#8211;211&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.04</item>
+        <item>Largest retrograde irregular moon of Uranus, on a stretched orbit</item>
+        <item>1997</item>
+        <item>Philip D. Nicholson et al.</item>
+        <item>None (observed from Earth)</item>
+    </string-array>
+    <string-array name="proteus_facts">
+        <item>&#8776;4.4 &#215; 10&#185;&#8313; kg</item>
+        <item>0.07 m/s&#178; (0.007&#215; Earth)</item>
+        <item>&#8776;1,134 kg/m&#179; (estimated)</item>
+        <item>0.0005</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~49 K (&#8211;224&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.096</item>
+        <item>Dark, boxy moon close to the largest size a body can have without gravity rounding it</item>
+        <item>1989</item>
+        <item>Voyager 2 imaging team</item>
+        <item>Voyager 2</item>
+    </string-array>
+    <string-array name="triton_facts">
+        <item>2.139 &#215; 10&#178;&#178; kg</item>
+        <item>0.78 m/s&#178; (0.080&#215; Earth)</item>
+        <item>2,063 kg/m&#179;</item>
+        <item>0.00002</item>
+        <item>Very thin: nitrogen (N&#8322;) with traces of methane</item>
+        <item>&#8211;235&#176;C (38 K)</item>
+        <item>~1.4 Pa (14 &#181;bar)</item>
+        <item>0.76</item>
+        <item>Captured retrograde world with nitrogen geysers and a thin atmosphere</item>
+        <item>1846</item>
+        <item>William Lassell</item>
+        <item>Voyager 2</item>
+    </string-array>
+    <string-array name="nereid_facts">
+        <item>&#8776;3.1 &#215; 10&#185;&#8313; kg</item>
+        <item>0.07 m/s&#178; (0.007&#215; Earth)</item>
+        <item>&#8776;1,506 kg/m&#179; (estimated)</item>
+        <item>0.7507</item>
+        <item>None (no significant atmosphere)</item>
+        <item>~49 K (&#8211;224&#176;C), estimated</item>
+        <item>None (vacuum)</item>
+        <item>0.155</item>
+        <item>Has one of the most stretched orbits of any moon in the Solar System</item>
+        <item>1949</item>
+        <item>Gerard P. Kuiper</item>
+        <item>Voyager 2 (distant images)</item>
     </string-array>
 </resources>
