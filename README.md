@@ -5,27 +5,29 @@
 An immersive Android application that showcases a 3D solar system rendered using OpenGL ES 3.2. Explore multiple planets and celestial bodies with realistic textures, detailed information, and smooth interactions.
 
 # Features
-• 3D rendering of celestial bodies (Sun, Mercury, Venus, Earth, Moon, Mars, Jupiter, Saturn, Uranus, Neptune) using OpenGL ES 3.2.
+• 3D rendering of the Sun, planets, moons, asteroid belt, and comets using OpenGL ES 3.2.
 
-• Realistic textures for all planets, the Sun, and the Moon with Milky Way background.
+• Realistic textures including Earth clouds, city lights, normal/specular maps, Saturn's rings, and Milky Way background.
 
-• Touch gestures for rotating celestial bodies.
+• Solar System overview with orbital paths, labels, and real-scale positions.
 
-• Pinch-to-zoom functionality for scaling.
+• Touch gestures for rotating, pinch-to-zoom, swiping between planets, and flying to moons.
 
-• Swipe left or right to switch between planets with smooth camera transitions.
+• Time controls with live mode, date slider (1990–2040), rewind/fast-forward, and variable speeds.
 
-• Detailed planet information dialog with comprehensive data including physical properties, orbital data, atmospheric characteristics, and exploration information.
+• Eclipse Replay mode to view total and hybrid solar eclipses from space or ground view.
 
-• Real-time planet name display showing the currently focused celestial body.
+• AR View powered by ARCore to place and resize the solar system on real-world surfaces.
 
-• Performance monitoring overlay displaying FPS, triangle count, and memory usage.
+• Interactive space quiz with score tracking, streaks, and explanations.
 
-• Loading screen with animated particle effects.
+• Detailed planet and moon information dialogs with physical, orbital, atmospheric, and exploration data.
 
-• Custom GLSurfaceView for OpenGL rendering.
+• Customizable layers (orbits, moons, asteroid belt, comets, labels, clouds, atmosphere glow, city lights, blur, performance).
 
-• Modularized code structure for easy understanding and maintenance.
+• Performance monitoring overlay displaying FPS, frame graph, triangle count, and memory usage.
+
+• Adaptive tabletop layout support for foldable devices and animated particle loading screen.
 
 # Getting Started
 To run the demo:
@@ -37,13 +39,15 @@ To run the demo:
 • Build and run the app on an Android device or emulator.
 
 # Dependencies
-• Android SDK (Minimum: API 24, Target: API 36)
+• Android SDK (Minimum: API 24, Target: API 37)
 
 • OpenGL ES 3.2
 
-• Gradle
+• Gradle & Java 21
 
-• AndroidX libraries (AppCompat, Material, Activity, ConstraintLayout)
+• AndroidX libraries (AppCompat, Material, Activity, ConstraintLayout, Window)
+
+• Google ARCore (for AR View)
 
 # Tutorial
 The full tutorial of how to build this demo: 
