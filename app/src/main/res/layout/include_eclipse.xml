@@ -4,7 +4,7 @@
        xmlns:tools="http://schemas.android.com/tools">
 
 <!-- Timeline Of The Eclipse Years, Above The Eclipse Panel (Hidden By Default) -->
-<LinearLayout
+<com.app.nfusion.globe3d.ui.view.FadePanel
     android:id="@+id/eclipse_timeline"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -95,10 +95,10 @@
         app:trackHeight="4dp"
         app:trackStopIndicatorSize="0dp" />
 
-</LinearLayout>
+</com.app.nfusion.globe3d.ui.view.FadePanel>
 
 <!-- Eclipse Replay Panel (Bottom, Hidden By Default) -->
-<LinearLayout
+<com.app.nfusion.globe3d.ui.view.FadePanel
     android:id="@+id/eclipse_panel"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -236,6 +236,6 @@
 
     </LinearLayout>
 
-</LinearLayout>
+</com.app.nfusion.globe3d.ui.view.FadePanel>
 
 </merge>

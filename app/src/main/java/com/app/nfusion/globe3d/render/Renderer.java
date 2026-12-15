@@ -167,6 +167,8 @@ public class Renderer implements GLSurfaceView.Renderer {
     private volatile boolean focusShifted = false; // Whether the planet is moved to the top of the screen
     private volatile boolean focusBlurred = false; // Whether everything behind the planet is blurred
     private volatile boolean focusSpinning = false; // Whether the planet spins visibly
+    private volatile float tabletopShiftTarget = 0.0f; // Shift (NDC) that centers the view in the top half in tabletop
+    private float tabletopShiftAmount = 0.0f; // Animated value of the tabletop shift
     private float focusShiftAmount = 0.0f; // Animated amount of the shift (0 to 1)
     private float focusBlurAmount = 0.0f; // Animated amount of the blur (0 to 1)
     private boolean dateAnimating = false; // Whether the date is gliding to the device clock
@@ -237,6 +239,10 @@ public class Renderer implements GLSurfaceView.Renderer {
     private int frameCount = 0; // Number of frames rendered since last FPS calculation
     private long lastFpsTime = System.currentTimeMillis(); // Time of last FPS calculation
     private float currentFps = 60.0f; // Current frames per second
+    public static final int FRAME_HISTORY_SIZE = 120; // Number of frame times kept for the frame graph
+    private final float[] frameTimesMs = new float[FRAME_HISTORY_SIZE]; // Ring buffer of frame times (ms)
+    private int frameTimeIndex = 0; // Next slot to write, guarded by frameTimesMs
+    private int frameTimeCount = 0; // Number of valid entries, guarded by frameTimesMs
 
     // Interface for loading callback
     @FunctionalInterface
@@ -376,6 +382,18 @@ public class Renderer implements GLSurfaceView.Renderer {
         return currentFps;
     }
 
+    // Copy the recent frame times (ms), oldest first, into out and return how many were copied
+    public int copyFrameTimes(float[] out) {
+        synchronized (frameTimesMs) {
+            int count = Math.min(frameTimeCount, out.length);
+            int start = (frameTimeIndex - count + FRAME_HISTORY_SIZE) % FRAME_HISTORY_SIZE;
+            for (int i = 0; i < count; i++) {
+                out[i] = frameTimesMs[(start + i) % FRAME_HISTORY_SIZE];
+            }
+            return count;
+        }
+    }
+
     // Get the simulated date as a Julian date
     public synchronized double getJulianDate() {
         return julianDate;
@@ -485,6 +503,11 @@ public class Renderer implements GLSurfaceView.Renderer {
         focusShifted = shifted;
         focusBlurred = blurred;
         focusSpinning = spinning;
+    }
+
+    // Move the picture up so the view is centered in the top part of the screen (0 puts it back), in NDC units
+    public void setTabletopShift(float ndc) {
+        tabletopShiftTarget = ndc;
     }
 
     // Get the planet whose moons are framed, or NO_BODY
@@ -613,6 +636,13 @@ public class Renderer implements GLSurfaceView.Renderer {
         moonTextureLoadedThisFrame = false;
         long nowNanos = System.nanoTime();
         float deltaSeconds = lastFrameNanos == 0 ? (1.0f / 60.0f) : (nowNanos - lastFrameNanos) / 1_000_000_000.0f;
+        if (deltaSeconds > 0.0f && deltaSeconds < 1.0f) {
+            synchronized (frameTimesMs) {
+                frameTimesMs[frameTimeIndex] = deltaSeconds * 1000.0f;
+                frameTimeIndex = (frameTimeIndex + 1) % FRAME_HISTORY_SIZE;
+                frameTimeCount = Math.min(frameTimeCount + 1, FRAME_HISTORY_SIZE);
+            }
+        }
         lastFrameNanos = nowNanos;
         // Clamp so a stall (app resume, GC pause) never makes the planets jump
         deltaSeconds = Math.clamp(deltaSeconds, 0.0f, MAX_FRAME_DELTA_SECONDS);
@@ -1025,6 +1055,7 @@ public class Renderer implements GLSurfaceView.Renderer {
         // Fade the planet focus in and out and keep the focused planet spinning
         float blend = Math.min(1.0f, deltaSeconds * focusAnimationSpeed);
         focusShiftAmount += ((focusShifted ? 1.0f : 0.0f) - focusShiftAmount) * blend;
+        tabletopShiftAmount += (tabletopShiftTarget - tabletopShiftAmount) * blend;
         focusBlurAmount += ((focusBlurred ? 1.0f : 0.0f) - focusBlurAmount) * blend;
         zoomBlurAmount += (zoomBlurWanted - zoomBlurAmount) * blend;
         if (focusSpinning) {
@@ -1299,9 +1330,11 @@ public class Renderer implements GLSurfaceView.Renderer {
         Matrix.perspectiveM(earthProjectionMatrix, 0, currentFieldOfView, ratio, nearPlane, farPlane);
 
         // Move the picture up so the focused planet sits above the card
-        if (focusShiftAmount > 0.001f) {
+        // In tabletop the whole picture sits in the top half, the screen below it stays space
+        float shiftNdc = Math.max(focusShiftNdc * focusShiftAmount, tabletopShiftAmount);
+        if (shiftNdc > 0.001f) {
             Matrix.setIdentityM(shiftMatrix, 0);
-            shiftMatrix[13] = focusShiftNdc * focusShiftAmount;
+            shiftMatrix[13] = shiftNdc;
             Matrix.multiplyMM(scratchMatrix, 0, shiftMatrix, 0, earthProjectionMatrix, 0);
             System.arraycopy(scratchMatrix, 0, earthProjectionMatrix, 0, 16);
         }

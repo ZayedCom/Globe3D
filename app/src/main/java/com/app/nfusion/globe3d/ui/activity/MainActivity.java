@@ -6,6 +6,8 @@ import com.app.nfusion.globe3d.data.PlanetData;
 import com.app.nfusion.globe3d.data.SolarSystemData;
 import com.app.nfusion.globe3d.render.Renderer;
 import com.app.nfusion.globe3d.ui.view.ContactTicksView;
+import com.app.nfusion.globe3d.ui.view.FadePanel;
+import com.app.nfusion.globe3d.ui.view.FrameGraphView;
 import com.app.nfusion.globe3d.ui.view.MarkerView;
 import com.app.nfusion.globe3d.ui.view.ParticleView;
 import com.app.nfusion.globe3d.ui.view.SurfaceView;
@@ -33,6 +35,8 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.Gravity;
+import android.view.ViewTreeObserver;
 import android.view.WindowManager;
 import android.transition.ChangeBounds;
 import android.transition.Fade;
@@ -45,6 +49,7 @@ import android.view.animation.Transformation;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.RelativeLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.os.Debug;
@@ -87,6 +92,12 @@ import java.util.TimeZone;
 import java.util.Objects;
 import java.util.function.Consumer;
 
+import androidx.window.java.layout.WindowInfoTrackerCallbackAdapter;
+import androidx.window.layout.DisplayFeature;
+import androidx.window.layout.FoldingFeature;
+import androidx.window.layout.WindowInfoTracker;
+import androidx.window.layout.WindowLayoutInfo;
+
 public class MainActivity extends ComponentActivity {
 
     // Static constants
@@ -125,14 +136,14 @@ public class MainActivity extends ComponentActivity {
     private LinearLayout menuContainer; // Container holding the icon-only menu buttons
     private final List<ImageButton> menuItems = new ArrayList<>(); // Menu buttons in display order
     private ImageButton btnInfo; // Planet info button at the top left
-    private LinearLayout layersPanel; // Panel holding the layer toggles
+    private FadePanel layersPanel; // Panel holding the layer toggles
     private TextView tvPlanetSubtitle; // Subtitle under the planet name
-    private LinearLayout skyPanel; // Date panel of the Solar System view
+    private FadePanel skyPanel; // Date panel of the Solar System view
     private TextView tvSkyDate; // Simulated date in the date panel
     private TextView tvSkyOffset; // Days from today in the date panel
     private TextView tvSliderToday; // Label of the start of the date slider
     private Slider skySlider; // Slider that sets the simulated date
-    private LinearLayout quizPanel; // Card of the quiz
+    private FadePanel quizPanel; // Card of the quiz
     private LinearLayout quizAnswers; // Holds the four answer rows of the quiz
     private TextView tvQuizProgress; // Question number of the quiz
     private TextView tvQuizScore; // Score and streak of the quiz
@@ -149,7 +160,7 @@ public class MainActivity extends ComponentActivity {
     private int quizScore = 0; // Points of the current round
     private int quizStreak = 0; // Correct answers in a row
     private int quizTarget = SolarSystemData.EARTH; // Camera target of the planet the current question is about
-    private LinearLayout planetCard; // Card with the quick facts of the focused body that expands into all its details
+    private FadePanel planetCard; // Card with the quick facts of the focused body that expands into all its details
     private ScrollView cardScroll; // Scrolling area of the card
     private int infoExtraStart = 0; // Index of the first row in the card that only shows when the card is expanded
     private View cardButtons; // Row with the details and Show moons buttons
@@ -157,7 +168,7 @@ public class MainActivity extends ComponentActivity {
     private boolean infoOpen = false; // Whether the planet info card is open
     private boolean infoExpanded = false; // Whether the card is expanded into all the details
     private int infoTarget = Renderer.NO_BODY; // Camera target the info card is about
-    private LinearLayout eclipsePanel; // Panel with the controls of the eclipse replay
+    private FadePanel eclipsePanel; // Panel with the controls of the eclipse replay
     private TextView tvEclipseTitle; // Title of the eclipse panel
     private TextView tvEclipseTime; // Local time at the observer in the eclipse panel
     private TextView segmentEclipseSpace; // Segment that shows the eclipse from space
@@ -170,7 +181,7 @@ public class MainActivity extends ComponentActivity {
     private final List<Integer> eclipseYearStart = new ArrayList<>(); // Index of the first eclipse of each year in the list
     private boolean eclipseLoading = false; // Whether the eclipses are being read in the background
     private boolean eclipseYearUpdating = false; // Whether the code, not the user, is moving the year slider
-    private LinearLayout eclipseTimeline; // Timeline above the eclipse panel to move through the years
+    private FadePanel eclipseTimeline; // Timeline above the eclipse panel to move through the years
     private TextView tvEclipseYear; // Year of the eclipse being replayed
     private TextView tvEclipseYearDetail; // Countries of the total eclipses of that year
     private Slider eclipseYearSlider; // Slider that moves through the years
@@ -183,7 +194,7 @@ public class MainActivity extends ComponentActivity {
     private double savedJulianDate; // Simulated date to restore when the replay ends
     private double savedTimeRate; // Rate to restore when the replay ends
     private boolean savedPaused; // Pause state to restore when the replay ends
-    private LinearLayout timePanel; // Panel with the clock and the time controls
+    private FadePanel timePanel; // Panel with the clock and the time controls
     private TextView tvTime; // UTC time of the simulated date
     private TextView tvTimeStatus; // Date and speed of the simulation
     private ImageButton btnTimePlay; // Play and pause button of the time controls
@@ -193,13 +204,33 @@ public class MainActivity extends ComponentActivity {
     private TextView segmentLive; // Segment that sets the simulation to the device clock
     private final DateFormat utcTimeFormat = new SimpleDateFormat("HH:mm:ss", Locale.US); // Format of the UTC time
     private final DateFormat utcDateFormat = new SimpleDateFormat("d MMM yyyy", Locale.getDefault()); // Format of the UTC date
-    private LinearLayout moonsPanel; // Panel of the moons view with one chip per moon
+    private FadePanel moonsPanel; // Panel of the moons view with one chip per moon
     private LinearLayout moonChips; // Row holding the moon chips
     private final List<TextView> moonChipViews = new ArrayList<>(); // Chip of each moon of the framed planet
     private int moonsShownPlanet = Renderer.NO_BODY; // Planet whose moons panel is shown
     private int layersTarget = Renderer.NO_BODY; // Camera target the layers panel was built for
     private final DateFormat dateFormat = new SimpleDateFormat("d MMM yyyy", Locale.getDefault()); // Format of the dates shown in the UI
     private TextView tvPerformanceInfo; // Shows FPS, triangle count, and memory usage
+    private View performanceBox; // Box holding the performance text and the frame graph
+    private WindowInfoTrackerCallbackAdapter windowInfoTracker; // Reports the fold and flip posture
+    private final androidx.core.util.Consumer<WindowLayoutInfo> windowLayoutListener = this::onWindowLayoutInfo;
+    private boolean tabletop = false; // Whether a fold or flip is half-opened with a horizontal hinge
+    private int tabletopHingeTop = 0; // Top of the hinge inside the root layout, in pixels
+    private int tabletopHingeBottom = 0; // Bottom of the hinge inside the root layout, in pixels
+    private static final int TABLET_MIN_WIDTH_DP = 600; // Windows at least this wide get corner cards
+    private static final int TABLET_PANEL_DP = 440; // Width of a panel card on a tablet
+    private static final int TABLETOP_CONTENT_DP = 420; // Widest the controls get inside a tabletop panel
+    private final Map<View, int[]> panelTarget = new HashMap<>(); // Height, extra padding and width each panel heads for
+    private final Map<View, ValueAnimator> panelAnimators = new HashMap<>(); // Running size animations of the panels
+    private final Map<View, int[]> panelBasePadding = new HashMap<>(); // Designed start and end padding of the panels
+    private static final int PANEL_ANIM_MS = 450; // Time the panels take to grow and shrink
+    private final Map<View, Runnable> panelFinish = new HashMap<>(); // Cleanup of the last animation of each panel
+    private int rootUnclipCount = 0; // Panel animations that need the root layout not to clip its children
+    private float tabletopHalfCenterY = 0.0f; // Center of the bottom half in the root layout, from the last tabletop
+    private boolean tabletopPanelAppearing = false; // The default panel was just shown and should grow from the center
+    private boolean tabletopDefaultTime = false; // The time panel is only shown because tabletop needs controls
+    private FrameGraphView frameGraph; // Graph of the recent frame times
+    private final float[] frameTimeBuffer = new float[Renderer.FRAME_HISTORY_SIZE]; // Reused for every graph update
     private LinearLayout swipeHintContainer; // Container for swipe hint message
     private TextView tvSwipeHint; // Text view for swipe hint
     private ImageView icArrowLeftHint; // Left arrow icon
@@ -302,6 +333,8 @@ public class MainActivity extends ComponentActivity {
         moonChips = findViewById(R.id.moon_chips);
         ((TextView) findViewById(R.id.tv_moons_hint)).setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_touch, 0, 0, 0);
         tvPerformanceInfo = findViewById(R.id.tv_performance_info);
+        performanceBox = findViewById(R.id.performance_box);
+        frameGraph = findViewById(R.id.frame_graph);
         swipeHintContainer = findViewById(R.id.swipe_hint_container);
         tvSwipeHint = findViewById(R.id.tv_swipe_hint);
         icArrowLeftHint = findViewById(R.id.ic_arrow_left_hint);
@@ -380,7 +413,9 @@ public class MainActivity extends ComponentActivity {
         // Time menu item click listener
         menuItems.get(1).setOnClickListener(v -> {
             collapseMenu();
-            if (timePanel.getVisibility() == View.VISIBLE) {
+            if (tabletopDefaultTime) {
+                tabletopDefaultTime = false; // The shown panel now counts as chosen by the user
+            } else if (timePanel.getVisibility() == View.VISIBLE) {
                 timePanel.setVisibility(View.GONE);
             } else {
                 closePanels();
@@ -491,7 +526,7 @@ public class MainActivity extends ComponentActivity {
         });
     }
 
-    // Move the simulated date by days, a running glide to the current time is cancelled
+    // Move the simulated date by days, a running glide to the current time is canceled
     private void stepDate(double days) {
         if (renderer != null) {
             renderer.setJulianDate(renderer.getJulianDate() + days);
@@ -847,7 +882,9 @@ public class MainActivity extends ComponentActivity {
 
     // Whether a bottom feature panel is open, which takes the place of the panels tied to a view
     private boolean isFeaturePanelOpen() {
-        return layersPanel.getVisibility() == View.VISIBLE || timePanel.getVisibility() == View.VISIBLE || infoOpen;
+        // The default tabletop time panel does not count as open
+        return layersPanel.getVisibility() == View.VISIBLE
+                || (timePanel.getVisibility() == View.VISIBLE && !tabletopDefaultTime) || infoOpen;
     }
 
     // Apply the saved layer toggles to the renderer
@@ -971,7 +1008,7 @@ public class MainActivity extends ComponentActivity {
     // Show or hide the performance info and start or stop its updates
     private void setPerformanceVisible(boolean visible) {
         performanceInfoVisible = visible;
-        tvPerformanceInfo.setVisibility(performanceInfoVisible ? View.VISIBLE : View.GONE);
+        performanceBox.setVisibility(performanceInfoVisible ? View.VISIBLE : View.GONE);
         handler.removeCallbacks(updatePerformanceInfoRunnable); // Never run two update chains at once
         if (performanceInfoVisible) {
             handler.post(updatePerformanceInfoRunnable);
@@ -1107,6 +1144,11 @@ public class MainActivity extends ComponentActivity {
     // Close every open feature panel so only one is open at a time
     private void closePanels() {
         layersPanel.setVisibility(View.GONE);
+        if (tabletopDefaultTime && timePanel.getVisibility() == View.VISIBLE) {
+            // The default tabletop panel closes down to the middle of the bottom half
+            collapsePanel(timePanel);
+            timePanel.setNextFadeDuration(PANEL_ANIM_MS);
+        }
         timePanel.setVisibility(View.GONE);
         closeInfoCard();
         stopEclipse(); // Only one feature panel is open at a time
@@ -1251,7 +1293,11 @@ public class MainActivity extends ComponentActivity {
                 ? getWindowManager().getCurrentWindowMetrics().getBounds().height()
                 : getResources().getDisplayMetrics().heightPixels;
         int startHeight = cardScroll.getHeight();
-        int endHeight = (int) (screenHeight * 0.55f);
+        int fullHeight = (int) (screenHeight * 0.55f);
+        // In tabletop the card stays below the hinge
+        int bottomHalf = findViewById(R.id.root_layout).getHeight() - tabletopHingeBottom;
+        int cardLimit = bottomHalf - (int) (150 * getResources().getDisplayMetrics().density);
+        final int endHeight = tabletop ? Math.clamp(cardLimit, startHeight, Math.max(startHeight, fullHeight)) : fullHeight;
         infoAnimator = ValueAnimator.ofFloat(0.0f, 1.0f);
         infoAnimator.setDuration(380);
         infoAnimator.setInterpolator(new DecelerateInterpolator(1.6f));
@@ -1634,7 +1680,7 @@ public class MainActivity extends ComponentActivity {
         View time = findViewById(R.id.time_panel);
         View eclipsePanelView = findViewById(R.id.eclipse_panel);
         View eclipseTimelineView = findViewById(R.id.eclipse_timeline);
-        View performanceText = findViewById(R.id.tv_performance_info);
+        View performanceText = findViewById(R.id.performance_box);
         View menuButton = findViewById(R.id.btn_menu);
         View menuItemsContainer = findViewById(R.id.menu_container);
         View hint = findViewById(R.id.swipe_hint_container);
@@ -1694,10 +1740,18 @@ public class MainActivity extends ComponentActivity {
             applyMargins(hint, hintBase[0], hintBase[1], hintBase[2], hintBase[3] + bars.bottom);
             applyMargins(quiz, quizBase[0] + startInset, quizBase[1],
                     quizBase[2] + endInset, quizBase[3] + bars.bottom);
+            view.post(this::applyTabletopPanels); // The panel heights depend on the bottom margins
 
             return windowInsets;
         });
         ViewCompat.requestApplyInsets(root);
+
+        // The activity is not recreated when the screen rotates or folds, so the panels follow the new size
+        root.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
+                v.post(this::applyTabletopPanels);
+            }
+        });
     }
 
     // Get the current {start, top, end, bottom} margins of a view
@@ -1751,6 +1805,7 @@ public class MainActivity extends ComponentActivity {
                 updatePauseFlash();
                 updateSkyUi();
                 updateMoonsUi();
+                updateTabletopPanel();
                 updateSubtitle();
                 updateTimeUi();
                 updateEclipseUi();
@@ -1795,6 +1850,8 @@ public class MainActivity extends ComponentActivity {
                         getString(R.string.fps_format),
                         fps, totalTriangles, totalAppMemory
                 ));
+                int frameCount = renderer.copyFrameTimes(frameTimeBuffer);
+                frameGraph.setSamples(frameTimeBuffer, frameCount);
                 handler.postDelayed(this, 100); // Update every 100ms
             }
         }
@@ -2268,6 +2325,496 @@ public class MainActivity extends ComponentActivity {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         int launchCount = prefs.getInt(KEY_LAUNCH_COUNT, 0);
         prefs.edit().putInt(KEY_LAUNCH_COUNT, launchCount + 1).apply();
+    }
+
+    // Listen to the fold and flip posture while the activity is visible
+    @Override
+    protected void onStart() {
+        super.onStart();
+        windowInfoTracker = new WindowInfoTrackerCallbackAdapter(WindowInfoTracker.getOrCreate(this));
+        windowInfoTracker.addWindowLayoutInfoListener(this, androidx.core.content.ContextCompat.getMainExecutor(this),
+                windowLayoutListener);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (windowInfoTracker != null) {
+            windowInfoTracker.removeWindowLayoutInfoListener(windowLayoutListener);
+            windowInfoTracker = null;
+        }
+    }
+
+    // Tabletop is a half-opened fold or flip with a horizontal hinge, a half-opened fold in portrait is ignored
+    private void onWindowLayoutInfo(WindowLayoutInfo layoutInfo) {
+        FoldingFeature hinge = null;
+        for (DisplayFeature feature : layoutInfo.getDisplayFeatures()) {
+            if (feature instanceof FoldingFeature folding
+                    && folding.getState() == FoldingFeature.State.HALF_OPENED
+                    && folding.getOrientation() == FoldingFeature.Orientation.HORIZONTAL) {
+                hinge = folding;
+                break;
+            }
+        }
+        View root = findViewById(R.id.root_layout);
+        if (root.getHeight() == 0) {
+            root.post(() -> onWindowLayoutInfo(layoutInfo)); // Wait for the first layout to know the height
+            return;
+        }
+        if (hinge == null) {
+            setTabletop(false, 0, 0);
+            return;
+        }
+        // The hinge bounds are in window coordinates
+        int[] rootLocation = new int[2];
+        root.getLocationInWindow(rootLocation);
+        int top = Math.clamp(hinge.getBounds().top - rootLocation[1], 1, root.getHeight());
+        int bottom = Math.clamp(hinge.getBounds().bottom - rootLocation[1], top, root.getHeight());
+        setTabletop(true, top, bottom);
+    }
+
+    // Move the picture to the top half and give the bottom half to the panels, or give the whole screen back
+    private void setTabletop(boolean enabled, int hingeTop, int hingeBottom) {
+        if (tabletop == enabled && tabletopHingeTop == hingeTop && tabletopHingeBottom == hingeBottom) return;
+        tabletop = enabled;
+        tabletopHingeTop = hingeTop;
+        tabletopHingeBottom = hingeBottom;
+        int rootHeight = findViewById(R.id.root_layout).getHeight();
+        if (enabled) {
+            tabletopHalfCenterY = (hingeBottom + rootHeight) / 2.0f;
+        }
+        float shift = enabled && rootHeight > 0 ? 1.0f - (float) hingeTop / rootHeight : 0.0f;
+        if (renderer != null) {
+            glSurfaceView.queueEvent(() -> renderer.setTabletopShift(shift));
+        }
+        if (enabled) {
+            hideSwipeHint(); // The hint would overlap the bottom panel
+        }
+        updateLoadingPosition(rootHeight);
+        updateTabletopPanel(); // Show the default panel first so it grows from its normal size
+        applyTabletopPanels();
+    }
+
+    // Size and place the panels: full width on a phone, a corner card on a tablet, the bottom half in tabletop
+    private void applyTabletopPanels() {
+        View root = findViewById(R.id.root_layout);
+        int rootHeight = root.getHeight();
+        int rootWidth = root.getWidth();
+        float density = getResources().getDisplayMetrics().density;
+        int gap = (int) (12 * density);
+        int maxContentWidth = (int) (TABLETOP_CONTENT_DP * density);
+        boolean wide = rootWidth > 0 && rootWidth / density >= TABLET_MIN_WIDTH_DP;
+        for (FadePanel panel : new FadePanel[]{layersPanel, skyPanel, planetCard, moonsPanel, timePanel, quizPanel,
+                eclipsePanel, eclipseTimeline}) {
+            ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) panel.getLayoutParams();
+            if (params instanceof RelativeLayout.LayoutParams relative) {
+                relative.addRule(RelativeLayout.ALIGN_PARENT_END); // Narrow panels sit in the right corner
+            }
+            int fullWidth = rootWidth - params.getMarginStart() - params.getMarginEnd();
+            int width = ViewGroup.LayoutParams.MATCH_PARENT;
+            if (wide && !tabletop) {
+                width = Math.min(fullWidth, (int) (TABLET_PANEL_DP * density));
+            }
+            int height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            int vertical = Gravity.TOP;
+            // The eclipse panel and its timeline only change their width, the timeline sits above the panel
+            boolean fillsHalf = panel != eclipsePanel && panel != eclipseTimeline;
+            if (tabletop && rootHeight > 0 && fillsHalf) {
+                height = Math.max(0, rootHeight - tabletopHingeBottom - params.bottomMargin - gap);
+                vertical = Gravity.CENTER_VERTICAL;
+            }
+            // The controls keep a normal width in the middle of a wide panel
+            int[] basePadding = panelBasePadding.computeIfAbsent(panel,
+                    p -> new int[]{p.getPaddingStart(), p.getPaddingEnd()});
+            int extra = 0;
+            if (tabletop && rootWidth > 0) {
+                int available = fullWidth - basePadding[0] - basePadding[1];
+                extra = Math.max(0, (available - maxContentWidth) / 2);
+            }
+
+            // Skip when the panel already heads for this size
+            int[] target = panelTarget.computeIfAbsent(panel,
+                    p -> new int[]{ViewGroup.LayoutParams.WRAP_CONTENT, 0, ViewGroup.LayoutParams.MATCH_PARENT});
+            if (target[0] == height && target[1] == extra && target[2] == width) continue;
+            target[0] = height;
+            target[1] = extra;
+            target[2] = width;
+            // A closing panel keeps its closing animation
+            boolean closing = panel.isOnScreen() && panel.getVisibility() != View.VISIBLE;
+            ValueAnimator running = closing ? null : panelAnimators.remove(panel);
+            if (running != null) running.cancel();
+            if (!closing) {
+                // Release what an animation that never started has taken
+                Runnable pending = panelFinish.remove(panel);
+                if (pending != null) pending.run();
+            }
+
+            int horizontalGravity = panel.getGravity() & Gravity.HORIZONTAL_GRAVITY_MASK;
+            final int endHeight = height;
+            final int endWidth = width;
+            final int endExtra = extra;
+            if (!panel.isOnScreen() || panel.getVisibility() != View.VISIBLE) {
+                // A hidden or closing panel changes at once, it has its size when it shows again
+                params.height = endHeight;
+                params.width = endWidth;
+                panel.setLayoutParams(params);
+                panel.setPaddingRelative(basePadding[0] + endExtra, panel.getPaddingTop(),
+                        basePadding[1] + endExtra, panel.getPaddingBottom());
+                panel.setGravity(horizontalGravity | vertical);
+                continue;
+            }
+
+            if (!panel.hasSettledLayout() || panel.getWidth() == 0) {
+                // Not laid out since it was shown, start from its normal size and grow after the next layout
+                target[0] = ViewGroup.LayoutParams.WRAP_CONTENT;
+                target[1] = 0;
+                target[2] = params.width;
+                root.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
+                    @Override
+                    public void onGlobalLayout() {
+                        root.getViewTreeObserver().removeOnGlobalLayoutListener(this);
+                        applyTabletopPanels();
+                    }
+                });
+                continue;
+            }
+
+            // The panel takes its final size at once and its content slides to the new places
+            final boolean growing = tabletop && endHeight != ViewGroup.LayoutParams.WRAP_CONTENT;
+            // Only a panel that appears from nothing starts at the center of the bottom half
+            final boolean appearing = growing && panel == timePanel && tabletopPanelAppearing;
+            if (appearing) {
+                tabletopPanelAppearing = false;
+            }
+            final int oldLeft = panel.getLeft();
+            final int oldTop = panel.getTop();
+            final int oldWidth = panel.getWidth();
+            final int oldHeight = panel.getHeight();
+            List<View> leaves = new ArrayList<>();
+            collectLeaves(panel, leaves);
+            float[] oldX = new float[leaves.size()];
+            float[] oldY = new float[leaves.size()];
+            for (int i = 0; i < leaves.size(); i++) {
+                float[] position = positionIn(panel, leaves.get(i));
+                oldX[i] = position[0];
+                oldY[i] = position[1];
+            }
+
+            params.height = endHeight;
+            params.width = endWidth;
+            panel.setLayoutParams(params);
+            panel.setPaddingRelative(basePadding[0] + endExtra, panel.getPaddingTop(),
+                    basePadding[1] + endExtra, panel.getPaddingBottom());
+            panel.setGravity(horizontalGravity | vertical);
+            // Clip the panel to the open part while it changes
+            final float[] open = new float[4]; // Left, top, right and bottom of the open part
+            final float radius = 8 * density; // Corner radius of the panel background
+            panel.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                @Override
+                public void getOutline(View view, android.graphics.Outline outline) {
+                    outline.setRoundRect((int) open[0], (int) open[1], (int) open[2], (int) open[3], radius);
+                }
+            });
+            panel.setClipToOutline(true);
+            Map<ViewGroup, boolean[]> clipping = new HashMap<>();
+            unclip(panel, clipping); // Let the content slide outside its rows
+
+            ValueAnimator animator = ValueAnimator.ofFloat(0.0f, 1.0f);
+            animator.setDuration(PANEL_ANIM_MS);
+            animator.setInterpolator(new android.view.animation.PathInterpolator(0.4f, 0.0f, 0.2f, 1.0f));
+            // The panel has its final bounds already, so a stand-in background follows the open part
+            final android.graphics.drawable.Drawable originalBackground = panel.getBackground();
+            if (originalBackground != null && originalBackground.getConstantState() != null) {
+                final android.graphics.drawable.Drawable copy =
+                        originalBackground.getConstantState().newDrawable(getResources()).mutate();
+                panel.setBackground(new android.graphics.drawable.Drawable() {
+                    @Override
+                    public void draw(@NonNull Canvas canvas) {
+                        copy.setBounds((int) open[0], (int) open[1], (int) open[2], (int) open[3]);
+                        copy.draw(canvas);
+                    }
+
+                    @Override
+                    public void setAlpha(int alpha) {
+                    }
+
+                    @Override
+                    public void setColorFilter(android.graphics.ColorFilter colorFilter) {
+                    }
+
+                    @Override
+                    public int getOpacity() {
+                        return android.graphics.PixelFormat.TRANSLUCENT;
+                    }
+                });
+            }
+            beginRootUnclip();
+            final boolean[] done = {false};
+            Runnable finish = () -> {
+                if (done[0]) return; // Both the end of the animation and a newer change can get here
+                done[0] = true;
+                if (originalBackground != null && panel.getBackground() != originalBackground) {
+                    panel.setBackground(originalBackground);
+                }
+                endRootUnclip();
+                for (View leaf : leaves) {
+                    leaf.setTranslationX(0.0f);
+                    leaf.setTranslationY(0.0f);
+                }
+                panel.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
+                panel.setClipToOutline(false);
+                clipping.forEach((group, values) -> {
+                    group.setClipChildren(values[0]);
+                    group.setClipToPadding(values[1]);
+                });
+            };
+            animator.addListener(new AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(Animator animation) {
+                    panelAnimators.remove(panel, animator);
+                    finish.run();
+                }
+            });
+            panelAnimators.put(panel, animator);
+            panelFinish.put(panel, finish);
+            if (appearing) {
+                revealButtons(panel);
+            }
+
+            // Wait for the final layout, the panel has its old size until then
+            final int[] waits = {0};
+            panel.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+                @Override
+                public boolean onPreDraw() {
+                    boolean replaced = panelAnimators.get(panel) != animator;
+                    if (!replaced && panel.isLayoutRequested() && panel.isOnScreen() && waits[0]++ < 5) {
+                        return false;
+                    }
+                    panel.getViewTreeObserver().removeOnPreDrawListener(this);
+                    if (replaced) return true;
+                    int newWidth = panel.getWidth();
+                    int newHeight = panel.getHeight();
+                    if (newWidth == 0 || newHeight == 0) {
+                        panelAnimators.remove(panel);
+                        finish.run();
+                        return true;
+                    }
+                    // A new panel opens from the center point, an open panel from its old place and size
+                    float centerLeft = rootWidth / 2.0f - panel.getLeft();
+                    float centerTop = (tabletopHingeBottom + rootHeight) / 2.0f - panel.getTop();
+                    float startLeft = appearing ? centerLeft : oldLeft - panel.getLeft();
+                    float startTop = appearing ? centerTop : oldTop - panel.getTop();
+                    float startRight = appearing ? centerLeft : startLeft + oldWidth;
+                    float startBottom = appearing ? centerTop : startTop + oldHeight;
+                    float[] startX = new float[leaves.size()];
+                    float[] startY = new float[leaves.size()];
+                    for (int i = 0; i < leaves.size(); i++) {
+                        View leaf = leaves.get(i);
+                        float[] position = positionIn(panel, leaf);
+                        if (appearing) {
+                            startX[i] = centerLeft - (position[0] + leaf.getWidth() / 2.0f);
+                            startY[i] = centerTop - (position[1] + leaf.getHeight() / 2.0f);
+                        } else {
+                            startX[i] = startLeft + oldX[i] - position[0];
+                            startY[i] = startTop + oldY[i] - position[1];
+                        }
+                    }
+                    animator.addUpdateListener(animation -> {
+                        float fraction = (float) animation.getAnimatedValue();
+                        float remaining = 1.0f - fraction;
+                        open[0] = startLeft * remaining;
+                        open[1] = startTop * remaining;
+                        open[2] = startRight * remaining + newWidth * fraction;
+                        open[3] = startBottom * remaining + newHeight * fraction;
+                        panel.invalidateOutline();
+                        panel.invalidate();
+                        for (int i = 0; i < leaves.size(); i++) {
+                            leaves.get(i).setTranslationX(startX[i] * remaining);
+                            leaves.get(i).setTranslationY(startY[i] * remaining);
+                        }
+                    });
+                    animator.start();
+                    return true;
+                }
+            });
+        }
+    }
+
+    // Close a panel down to the center of the bottom half while its content slides there
+    private void collapsePanel(FadePanel panel) {
+        if (!panel.isOnScreen() || panel.getWidth() == 0 || panel.getHeight() == 0) return;
+        ValueAnimator running = panelAnimators.remove(panel);
+        if (running != null) running.cancel();
+        final float width = panel.getWidth();
+        final float height = panel.getHeight();
+        final float centerLeft = findViewById(R.id.root_layout).getWidth() / 2.0f - panel.getLeft();
+        final float centerTop = tabletopHalfCenterY - panel.getTop();
+        List<View> leaves = new ArrayList<>();
+        collectLeaves(panel, leaves);
+        float[] targetX = new float[leaves.size()];
+        float[] targetY = new float[leaves.size()];
+        for (int i = 0; i < leaves.size(); i++) {
+            float[] position = positionIn(panel, leaves.get(i));
+            targetX[i] = centerLeft - (position[0] + leaves.get(i).getWidth() / 2.0f);
+            targetY[i] = centerTop - (position[1] + leaves.get(i).getHeight() / 2.0f);
+        }
+        final float[] open = {0.0f, 0.0f, width, height}; // Left, top, right and bottom of the open part
+        final float radius = 8 * getResources().getDisplayMetrics().density; // Corner radius of the panel background
+        panel.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, android.graphics.Outline outline) {
+                outline.setRoundRect((int) open[0], (int) open[1], (int) open[2], (int) open[3], radius);
+            }
+        });
+        panel.setClipToOutline(true);
+        Map<ViewGroup, boolean[]> clipping = new HashMap<>();
+        unclip(panel, clipping);
+
+        ValueAnimator animator = ValueAnimator.ofFloat(0.0f, 1.0f);
+        animator.setDuration(PANEL_ANIM_MS);
+        animator.setInterpolator(new android.view.animation.PathInterpolator(0.4f, 0.0f, 0.2f, 1.0f));
+        animator.addUpdateListener(animation -> {
+            float fraction = (float) animation.getAnimatedValue();
+            float remaining = 1.0f - fraction;
+            open[0] = centerLeft * fraction;
+            open[1] = centerTop * fraction;
+            open[2] = width * remaining + centerLeft * fraction;
+            open[3] = height * remaining + centerTop * fraction;
+            panel.invalidateOutline();
+            for (int i = 0; i < leaves.size(); i++) {
+                leaves.get(i).setTranslationX(targetX[i] * fraction);
+                leaves.get(i).setTranslationY(targetY[i] * fraction);
+            }
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                panelAnimators.remove(panel, animator);
+                for (View leaf : leaves) {
+                    leaf.setTranslationX(0.0f);
+                    leaf.setTranslationY(0.0f);
+                }
+                panel.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
+                panel.setClipToOutline(false);
+                clipping.forEach((group, values) -> {
+                    group.setClipChildren(values[0]);
+                    group.setClipToPadding(values[1]);
+                });
+            }
+        });
+        panelAnimators.put(panel, animator);
+        animator.start();
+    }
+
+    // The root layout clips panels to their bounds, which hides a panel drawn outside them
+    private void beginRootUnclip() {
+        ViewGroup root = findViewById(R.id.root_layout);
+        if (rootUnclipCount++ == 0) {
+            root.setClipChildren(false);
+        }
+    }
+
+    private void endRootUnclip() {
+        if (rootUnclipCount > 0 && --rootUnclipCount == 0) {
+            ((ViewGroup) findViewById(R.id.root_layout)).setClipChildren(true);
+        }
+    }
+
+    // Turn off the clipping of a panel and its groups, remembering the old values
+    private void unclip(ViewGroup group, Map<ViewGroup, boolean[]> saved) {
+        saved.put(group, new boolean[]{group.getClipChildren(), group.getClipToPadding()});
+        group.setClipChildren(false);
+        group.setClipToPadding(false);
+        for (int i = 0; i < group.getChildCount(); i++) {
+            if (group.getChildAt(i) instanceof ViewGroup inner && inner.getVisibility() == View.VISIBLE) {
+                unclip(inner, saved);
+            }
+        }
+    }
+
+    // Reveal the buttons and sliders one after the other like the menu items
+    private void revealButtons(ViewGroup group) {
+        revealButtons(group, new int[]{0});
+    }
+
+    private void revealButtons(ViewGroup group, int[] order) {
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child instanceof ViewGroup inner && !inner.isClickable()) {
+                revealButtons(inner, order);
+            } else if (child.getVisibility() == View.VISIBLE
+                    && (child.isClickable() || child instanceof ImageButton || child instanceof Slider)) {
+                child.animate().cancel();
+                child.setAlpha(0.0f);
+                child.setScaleX(0.8f);
+                child.setScaleY(0.8f);
+                child.animate()
+                        .alpha(1.0f)
+                        .scaleX(1.0f)
+                        .scaleY(1.0f)
+                        .setStartDelay(120L + (long) order[0]++ * MENU_ANIM_STAGGER)
+                        .setDuration(MENU_ANIM_DURATION + 50)
+                        .start();
+            }
+        }
+    }
+
+    // Collect the visible views of a panel that have no children
+    private void collectLeaves(ViewGroup group, List<View> leaves) {
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child.getVisibility() != View.VISIBLE) continue;
+            if (child instanceof ViewGroup inner) {
+                collectLeaves(inner, leaves);
+            } else {
+                leaves.add(child);
+            }
+        }
+    }
+
+    // Position of a view in a panel from the layout only, ignoring translation
+    private float[] positionIn(View panel, View view) {
+        float x = 0.0f;
+        float y = 0.0f;
+        View current = view;
+        while (current != panel && current != null) {
+            x += current.getLeft();
+            y += current.getTop();
+            current = current.getParent() instanceof View parent ? parent : null;
+        }
+        return new float[]{x, y};
+    }
+
+    // Center the loading spinner in the top part while in tabletop
+    private void updateLoadingPosition(int rootHeight) {
+        if (loadingScreen == null) return;
+        View content = loadingScreen.findViewById(R.id.loading_content);
+        if (content == null) return;
+        float offset = tabletop && rootHeight > 0 ? (tabletopHingeTop - rootHeight) / 2.0f : 0.0f;
+        content.animate().translationY(offset).setDuration(300).start();
+    }
+
+    // Show the time panel in the bottom half in tabletop when no other panel is open
+    private void updateTabletopPanel() {
+        boolean otherOpen = layersPanel.getVisibility() == View.VISIBLE || infoOpen || eclipseActive || quizActive
+                || skyPanel.getVisibility() == View.VISIBLE || moonsPanel.getVisibility() == View.VISIBLE;
+        boolean userTime = timePanel.getVisibility() == View.VISIBLE && !tabletopDefaultTime;
+        if (tabletop && !otherOpen && !userTime) {
+            if (timePanel.getVisibility() != View.VISIBLE) {
+                hideSwipeHint();
+                timePanel.setNextFadeDuration(PANEL_ANIM_MS / 2);
+                timePanel.setVisibility(View.VISIBLE);
+                tabletopPanelAppearing = true;
+            }
+            tabletopDefaultTime = true;
+        } else if (tabletopDefaultTime) {
+            // Another panel opened or tabletop ended
+            tabletopDefaultTime = false;
+            tabletopPanelAppearing = false;
+            collapsePanel(timePanel);
+            timePanel.setNextFadeDuration(PANEL_ANIM_MS); // Fade out while it closes down
+            timePanel.setVisibility(View.GONE);
+        }
     }
 
     // Clean up handler callbacks when activity is destroyed

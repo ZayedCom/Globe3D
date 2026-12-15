@@ -36,6 +36,7 @@ dependencies {
     implementation libs.activity
     implementation libs.constraintlayout
     implementation libs.arcore // Optional: only used by the AR view, nothing else depends on it
+    implementation libs.window.java // Fold and flip posture detection for the tabletop layout
     testImplementation libs.junit
     androidTestImplementation libs.ext.junit
     androidTestImplementation libs.espresso.core

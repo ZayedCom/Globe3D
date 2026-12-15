@@ -14,6 +14,7 @@
 
     <!-- Loading Spinner and Content -->
     <LinearLayout
+        android:id="@+id/loading_content"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center"

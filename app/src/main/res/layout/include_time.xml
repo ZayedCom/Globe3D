@@ -3,7 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
 <!-- Time Controls Panel (Bottom, Hidden By Default) -->
-<LinearLayout
+<com.app.nfusion.globe3d.ui.view.FadePanel
     android:id="@+id/time_panel"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -165,6 +165,6 @@
 
     </LinearLayout>
 
-</LinearLayout>
+</com.app.nfusion.globe3d.ui.view.FadePanel>
 
 </merge>
