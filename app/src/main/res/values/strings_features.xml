@@ -15,6 +15,8 @@
     <string name="days_from_today" tools:ignore="PluralsCandidate">+%1$d days from today</string>
     <string name="days_before_today" tools:ignore="PluralsCandidate">%1$d days before today</string>
     <string name="now">Now</string>
+    <string name="date_minus_day">Back one day</string>
+    <string name="date_plus_day">Forward one day</string>
     <string name="slider_today">Today · %1$s</string>
     <string name="slider_year_start">1990</string>
     <string name="slider_year_end">2040</string>

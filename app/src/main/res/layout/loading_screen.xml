@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#000000"
@@ -20,12 +21,17 @@
         android:gravity="center">
 
         <!-- Loading Spinner -->
-        <ProgressBar
+        <com.google.android.material.progressindicator.CircularProgressIndicator
             android:id="@+id/loading_spinner"
-            android:layout_width="64dp"
-            android:layout_height="64dp"
-            android:indeterminateTint="#FFFFFF"
-            android:layout_marginBottom="24dp" />
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="24dp"
+            android:indeterminate="true"
+            app:indicatorColor="#FFFFFF"
+            app:indicatorSize="64dp"
+            app:trackColor="@android:color/transparent"
+            app:trackCornerRadius="50%"
+            app:trackThickness="6dp" />
 
         <!-- Loading Text (Optional) -->
         <TextView

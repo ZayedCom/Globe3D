@@ -210,6 +210,7 @@ public class MainActivity extends ComponentActivity {
     private boolean hintShownThisSession = false; // Whether hint has been shown in this session
     private boolean menuExpanded = false; // Tracks if the icon menu is expanded
     private boolean skyShown = false; // Tracks if the Solar System view UI is shown
+    private static final long DATE_STEP_REPEAT_MILLIS = 60; // Time between day steps while a date button is held
     private int skySliderMinDays; // Start of the date slider in days from today (1 January 1990)
     private int skySliderMaxDays; // End of the date slider in days from today (31 December 2040)
     private boolean skySliderTouched = false; // Whether the user is dragging the date slider
@@ -445,6 +446,10 @@ public class MainActivity extends ComponentActivity {
             }
         });
 
+        // The minus and plus buttons step the date by a day, holding one keeps stepping
+        setupDateStepButton(findViewById(R.id.btn_date_minus), -1.0);
+        setupDateStepButton(findViewById(R.id.btn_date_plus), 1.0);
+
         // Dragging the slider sets the simulated date to today plus the chosen days
         skySlider.addOnChangeListener((slider, value, fromUser) -> {
             if (fromUser && renderer != null) {
@@ -462,6 +467,35 @@ public class MainActivity extends ComponentActivity {
                 skySliderTouched = false;
             }
         });
+    }
+
+    // Make a button move the simulated date by the given days, once on a tap and repeatedly while it is held
+    @SuppressLint("ClickableViewAccessibility") // The touch listener only stops the repeating, taps still go through
+    private void setupDateStepButton(View button, double days) {
+        Runnable[] repeat = new Runnable[1];
+        repeat[0] = () -> {
+            stepDate(days);
+            handler.postDelayed(repeat[0], DATE_STEP_REPEAT_MILLIS);
+        };
+        button.setOnClickListener(v -> stepDate(days));
+        button.setOnLongClickListener(v -> {
+            handler.post(repeat[0]);
+            return true;
+        });
+        button.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                handler.removeCallbacks(repeat[0]);
+            }
+            return false;
+        });
+    }
+
+    // Move the simulated date by days, a running glide to the current time is cancelled
+    private void stepDate(double days) {
+        if (renderer != null) {
+            renderer.setJulianDate(renderer.getJulianDate() + days);
+        }
     }
 
     // Set up the transport buttons and the speed segments of the time controls

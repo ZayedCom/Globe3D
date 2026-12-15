@@ -265,6 +265,7 @@
                 android:id="@+id/chip_now"
                 android:layout_width="wrap_content"
                 android:layout_height="44dp"
+                android:layout_marginEnd="28dp"
                 android:background="@drawable/bg_chip"
                 android:clickable="true"
                 android:focusable="true"
@@ -290,6 +291,28 @@
                     android:textStyle="bold" />
 
             </LinearLayout>
+
+            <!-- Step the date by one day, hold to keep stepping -->
+            <ImageButton
+                android:id="@+id/btn_date_minus"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/bg_chip_state"
+                android:contentDescription="@string/date_minus_day"
+                android:scaleType="center"
+                android:src="@drawable/ic_remove"
+                app:tint="@color/tint_on_selected" />
+
+            <ImageButton
+                android:id="@+id/btn_date_plus"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/bg_chip_state"
+                android:contentDescription="@string/date_plus_day"
+                android:scaleType="center"
+                android:src="@drawable/ic_add"
+                app:tint="@color/tint_on_selected" />
 
         </LinearLayout>
 
