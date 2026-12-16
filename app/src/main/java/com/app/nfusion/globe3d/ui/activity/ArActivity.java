@@ -126,6 +126,14 @@ public class ArActivity extends ComponentActivity {
 
         // Close, reset and the chips
         findViewById(R.id.btn_ar_close).setOnClickListener(v -> finish());
+
+        // Back leaves the whole app, the close button is the way back to the globe
+        getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                finishAffinity();
+            }
+        });
         findViewById(R.id.btn_ar_reset).setOnClickListener(v -> renderer.reset());
         ((TextView) findViewById(R.id.tv_ar_hint)).setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_pinch, 0, 0, 0);
         chipOrbits.setSelected(true);

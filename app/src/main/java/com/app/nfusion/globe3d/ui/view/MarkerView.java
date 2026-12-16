@@ -8,7 +8,9 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RadialGradient;
+import android.graphics.Region;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -46,6 +48,9 @@ public class MarkerView extends View {
     private final Drawable tapRing; // Ring drawn around a tapped moon
 
     // Initialize MarkerView with default context
+    private static final int PANEL_RECT_FIELDS = 6; // Numbers per rectangle in the renderer's panel list
+    private final Path clipPath = new Path(); // Panels and buttons that hide the markers behind them
+
     public MarkerView(Context context) {
         this(context, null);
     }
@@ -118,9 +123,22 @@ public class MarkerView extends View {
 
     // Draw the ring and name of every visible marker, then schedule the next frame
     @Override
+    @SuppressWarnings("deprecation") // clipPath with an operation is the only way to cut a shape out below Android 8
     protected void onDraw(@NonNull Canvas canvas) {
         super.onDraw(canvas);
         if (renderer == null) return;
+
+        // Markers are not part of the 3D frame, so keep them out of the panels and buttons that blur it
+        float[] panelRects = renderer.getPanelRects();
+        if (panelRects.length >= PANEL_RECT_FIELDS) {
+            clipPath.reset();
+            for (int i = 0; i + PANEL_RECT_FIELDS <= panelRects.length; i += PANEL_RECT_FIELDS) {
+                if (panelRects[i + 5] <= 0.0f) continue;
+                clipPath.addRoundRect(panelRects[i], panelRects[i + 1], panelRects[i + 2], panelRects[i + 3],
+                        panelRects[i + 4], panelRects[i + 4], Path.Direction.CW);
+            }
+            canvas.clipPath(clipPath, Region.Op.DIFFERENCE);
+        }
 
         float[] markers = renderer.getMarkers();
         boolean showLabels = renderer.isLabelsVisible();

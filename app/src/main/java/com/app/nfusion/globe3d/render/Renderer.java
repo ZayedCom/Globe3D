@@ -461,6 +461,10 @@ public class Renderer implements GLSurfaceView.Renderer {
     }
 
     // Set the panels to blur the scene behind, six numbers each: left, top, right, bottom, corner radius and opacity (pixels from the top left of the surface)
+    public float[] getPanelRects() {
+        return panelRects;
+    }
+
     public void setPanelRects(float[] rects) {
         panelRects = rects;
     }

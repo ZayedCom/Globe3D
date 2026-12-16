@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Switch track colour: white when checked, 25% white otherwise -->
+<!-- Switch track colour: white when checked, 25% white otherwise, dimmed when disabled -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="#4DFFFFFF" android:state_checked="true" android:state_enabled="false" />
+    <item android:color="#1AFFFFFF" android:state_enabled="false" />
     <item android:color="#FFFFFFFF" android:state_checked="true" />
     <item android:color="#40FFFFFF" />
 </selector>

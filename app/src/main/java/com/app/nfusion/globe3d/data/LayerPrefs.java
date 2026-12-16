@@ -20,11 +20,12 @@ public final class LayerPrefs {
     public static final int CITY_LIGHTS = 7; // Earth's city lights
     public static final int VENUS_CLOUDS = 8; // Venus shows its clouds instead of its surface
     public static final int BLUR = 9; // Blur of the zoom, the motion, the info card and the panels
-    private static final int COUNT = 10; // Number of layers
+    public static final int PERFORMANCE = 10; // Performance info (FPS, memory and the frame graph), off until switched on
+    private static final int COUNT = 11; // Number of layers
 
     // The separate keys the toggles were saved under before the list existed
     private static final String[] LEGACY_KEYS = {"layerOrbits", "layerBelt", "layerComets", "layerMoons", "layerLabels",
-            "layerAtmosphere", "layerClouds", "layerCityLights", "venusClouds", "layerBlur"};
+            "layerAtmosphere", "layerClouds", "layerCityLights", "venusClouds", "layerBlur", "layerPerformance"};
 
     private LayerPrefs() {
     }
@@ -54,6 +55,7 @@ public final class LayerPrefs {
     private static boolean[] read(SharedPreferences prefs) {
         boolean[] values = new boolean[COUNT];
         Arrays.fill(values, true);
+        values[PERFORMANCE] = false;
         String list = prefs.getString(KEY, null);
         if (list != null) {
             String[] parts = list.split(",");
@@ -62,7 +64,7 @@ public final class LayerPrefs {
             }
         } else {
             for (int i = 0; i < COUNT; i++) {
-                values[i] = prefs.getBoolean(LEGACY_KEYS[i], true);
+                values[i] = prefs.getBoolean(LEGACY_KEYS[i], values[i]);
             }
         }
         return values;

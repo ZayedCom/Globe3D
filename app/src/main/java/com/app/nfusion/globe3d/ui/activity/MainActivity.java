@@ -123,6 +123,7 @@ public class MainActivity extends ComponentActivity {
 
     // Private instance variables - Blur
     private boolean blurPreference = true; // Whether the Blur layer is switched on
+    private boolean deviceBlurCapable = false; // Whether the device can blur at all, battery saver only pauses it
     private boolean windowBlurSupported = false; // Whether the device and its current power state allow blurring behind the panels
     private boolean panelRectsPublished = false; // Whether the renderer has panels to blur behind
     private Consumer<Boolean> crossWindowBlurListener; // Follows the system blur support (Android 12 and later)
@@ -274,8 +275,8 @@ public class MainActivity extends ComponentActivity {
         glSurfaceView.post(() -> {
             renderer = (Renderer) glSurfaceView.getRenderer();
             if (renderer != null) {
+                setupPanelBlur(); // First, so the blur support is known when the layers are applied
                 applyLayerPreferences();
-                setupPanelBlur();
                 renderer.setEclipseSwipeListener(this::cycleEclipse);
                 renderer.setLoadingCallback(() -> {
                     // Hide loading screen with fade animation
@@ -292,14 +293,12 @@ public class MainActivity extends ComponentActivity {
                                     MarkerView markerView = findViewById(R.id.marker_view);
                                     markerView.setRenderer(renderer);
                                     // Show UI elements after loading completes
-                                    if (tvPlanetName != null) {
-                                        tvPlanetName.setVisibility(View.VISIBLE);
-                                    }
-                                    if (btnMenu != null) {
-                                        btnMenu.setVisibility(View.VISIBLE);
-                                    }
-                                    if (btnInfo != null) {
-                                        btnInfo.setVisibility(View.VISIBLE);
+                                    fadeIn(tvPlanetName);
+                                    fadeIn(btnMenu);
+                                    fadeIn(btnInfo);
+                                    if (LayerPrefs.get(getSharedPreferences(PREFS_NAME, MODE_PRIVATE), LayerPrefs.PERFORMANCE)) {
+                                        setPerformanceVisible(true);
+                                        fadeIn(performanceBox);
                                     }
                                     // Check if we should show hint after loading completes
                                     checkAndShowHint();
@@ -902,12 +901,21 @@ public class MainActivity extends ComponentActivity {
         renderer.setLayerCityLights(LayerPrefs.get(prefs, LayerPrefs.CITY_LIGHTS));
         renderer.setVenusCloudsVisible(LayerPrefs.get(prefs, LayerPrefs.VENUS_CLOUDS));
         applyBlurPreference(LayerPrefs.get(prefs, LayerPrefs.BLUR));
+        // The performance box is shown by the loading callback, once the app has loaded
+    }
+
+    // Show a view with a short fade in
+    private void fadeIn(View view) {
+        if (view == null) return;
+        view.setAlpha(0.0f);
+        view.setVisibility(View.VISIBLE);
+        view.animate().alpha(1.0f).setDuration(400).start();
     }
 
     // Switch the blur of the zoom, the motion, the info card and the panels on or off
     private void applyBlurPreference(boolean enabled) {
         blurPreference = enabled;
-        renderer.setBlurEnabled(enabled);
+        renderer.setBlurEnabled(isPanelBlurActive());
         updatePanelBackgrounds();
     }
 
@@ -922,13 +930,21 @@ public class MainActivity extends ComponentActivity {
                 eclipseTimeline};
     }
 
+    private boolean isPowerSaveOn() {
+        android.os.PowerManager powerManager = getSystemService(android.os.PowerManager.class);
+        return powerManager != null && powerManager.isPowerSaveMode();
+    }
+
     // Follow the system blur support and hand the open panels to the renderer on every frame
     private void setupPanelBlur() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             windowBlurSupported = getWindowManager().isCrossWindowBlurEnabled();
+            deviceBlurCapable = windowBlurSupported || isPowerSaveOn();
             crossWindowBlurListener = supported -> {
                 windowBlurSupported = supported;
-                updatePanelBackgrounds();
+                deviceBlurCapable = supported || isPowerSaveOn();
+                applyBlurPreference(blurPreference);
+                rebuildLayersPanel();
             };
             getWindowManager().addCrossWindowBlurEnabledListener(getMainExecutor(), crossWindowBlurListener);
         }
@@ -1056,21 +1072,23 @@ public class MainActivity extends ComponentActivity {
             addLayerSwitch(list, R.string.layer_labels, LayerPrefs.LABELS, renderer::setLayerLabels);
         }
 
-        // Blur turns off the zoom, the motion, the info card and the panel blur, it is there on every device
-        addLayerSwitch(list, R.string.layer_blur, LayerPrefs.BLUR, this::applyBlurPreference);
+        // Blur turns off the zoom, the motion, the info card and the panel blur, only devices that can blur get the toggle
+        // Battery saver greys it out until the saver is turned off
+        if (deviceBlurCapable) {
+            addLayerSwitch(list, R.string.layer_blur, LayerPrefs.BLUR, this::applyBlurPreference)
+                    .setEnabled(windowBlurSupported);
+        }
 
-        // The performance info is toggled here too, it is not saved
-        MaterialSwitch performance = createSwitch(R.string.layer_performance);
-        performance.setChecked(performanceInfoVisible);
-        performance.setOnCheckedChangeListener((button, checked) -> setPerformanceVisible(checked));
-        list.addView(performance);
+        // The performance info is toggled here too and saved like the layers
+        addLayerSwitch(list, R.string.layer_performance, LayerPrefs.PERFORMANCE, this::setPerformanceVisible);
     }
 
     // Create a white styled switch row with a bold label
     private MaterialSwitch createSwitch(int labelResource) {
         MaterialSwitch toggle = new MaterialSwitch(this);
         toggle.setText(labelResource);
-        toggle.setTextColor(0xFFFFFFFF);
+        toggle.setTextColor(new ColorStateList(
+                new int[][]{{-android.R.attr.state_enabled}, {}}, new int[]{0x66FFFFFF, 0xFFFFFFFF}));
         toggle.setTextSize(16);
         toggle.setTypeface(null, android.graphics.Typeface.BOLD);
         toggle.setMinHeight((int) (48 * getResources().getDisplayMetrics().density));
@@ -1083,7 +1101,7 @@ public class MainActivity extends ComponentActivity {
     }
 
     // Add a saved layer toggle (its position in the saved list is the layer) that applies its value to the renderer
-    private void addLayerSwitch(LinearLayout parent, int labelResource, int layer, Consumer<Boolean> apply) {
+    private MaterialSwitch addLayerSwitch(LinearLayout parent, int labelResource, int layer, Consumer<Boolean> apply) {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         MaterialSwitch toggle = createSwitch(labelResource);
         toggle.setChecked(LayerPrefs.get(prefs, layer));
@@ -1092,6 +1110,7 @@ public class MainActivity extends ComponentActivity {
             apply.accept(checked);
         });
         parent.addView(toggle);
+        return toggle;
     }
 
     // Add the Venus layers: a Surface or Atmosphere segmented control and two info rows
@@ -1761,23 +1780,13 @@ public class MainActivity extends ComponentActivity {
         }, (long) order * MENU_ANIM_STAGGER + MENU_ANIM_DURATION);
     }
 
-    // Register the back handling that closes the topmost open overlay before leaving the app
+    // Register the back handling: back always leaves the app, whatever panel or mode is open, the app's own buttons are the way back
     private void setupBackHandling() {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (menuExpanded) {
-                    collapseMenu();
-                } else if (isFeaturePanelOpen() || eclipseActive || quizActive) {
-                    closePanels();
-                } else if (renderer != null && renderer.getMoonsViewPlanet() != Renderer.NO_BODY) {
-                    // Leave the moons view
-                    glSurfaceView.queueEvent(() -> renderer.setMoonsView(Renderer.NO_BODY));
-                } else {
-                    // Nothing is open, so hand the back event to the default handling
-                    setEnabled(false);
-                    getOnBackPressedDispatcher().onBackPressed();
-                }
+                setEnabled(false);
+                getOnBackPressedDispatcher().onBackPressed();
             }
         });
     }
